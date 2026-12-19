@@ -1,12 +1,13 @@
 /**
  * Executive summary strip rendered above the 5-check Forensic Scorecard Grid.
  *
- * Shows the reporting company, overall verdict, tabular Pass / Watch / Red Flag
- * counts, executive takeaway headline, key verified risks, and session metadata.
+ * Displays company metadata, overall verdict, all 4 tabular verdict counts
+ * (Pass, Watch, Red Flag, Needs source), headline takeaway, key findings, and
+ * an honest label showing which verification pipeline produced the result.
  */
 
 import type { AuditReport } from "../types/audit";
-import { formatModelName, VerdictPill } from "./verdict";
+import { formatPipelineLabel, VerdictPill } from "./verdict";
 
 interface ExecutiveSummaryStripProps {
   report: AuditReport;
@@ -34,7 +35,7 @@ export function ExecutiveSummaryStrip({ report }: ExecutiveSummaryStripProps) {
             </p>
           </div>
 
-          <div className="flex items-center gap-6 shrink-0 tabular-nums">
+          <div className="flex flex-wrap items-center gap-5 shrink-0 tabular-nums">
             <div>
               <div className="font-mono text-2xl font-semibold text-pass leading-none">
                 {summary.pass_count}
@@ -55,6 +56,13 @@ export function ExecutiveSummaryStrip({ report }: ExecutiveSummaryStripProps) {
               </div>
               <div className="mt-1 text-sm text-ink-muted">Red Flag</div>
             </div>
+            <div className="h-8 w-px bg-line" />
+            <div>
+              <div className="font-mono text-2xl font-semibold text-missing leading-none">
+                {summary.needs_source_count ?? 0}
+              </div>
+              <div className="mt-1 text-sm text-ink-muted">Needs source</div>
+            </div>
           </div>
         </div>
 
@@ -74,8 +82,8 @@ export function ExecutiveSummaryStrip({ report }: ExecutiveSummaryStripProps) {
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-ink-muted">
-          <span>
-            Verified by {formatModelName(report.planner_model)} (sandboxed Python) and formatted by {formatModelName(report.formatter_model)}
+          <span className="font-medium text-ink-secondary">
+            {formatPipelineLabel(report.execution_mode, report.cached)}
           </span>
           <span className="font-mono truncate max-w-full" title={report.interaction_id}>
             Session: {report.interaction_id.slice(0, 26)}...

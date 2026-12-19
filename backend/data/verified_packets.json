@@ -1,0 +1,162 @@
+{
+  "infosys_9m_fy26": {
+    "company_name": "Infosys Limited",
+    "overall_verdict": "pass",
+    "counts": {
+      "pass": 5,
+      "watch": 0,
+      "red_flag": 0,
+      "needs_source": 0
+    },
+    "checks": {
+      "cash_conversion": {
+        "status": "pass",
+        "headline": "1.21x"
+      },
+      "receivables_divergence": {
+        "status": "pass",
+        "headline": "-0.03 pts"
+      },
+      "footnote_reconciliation": {
+        "status": "pass",
+        "headline": "0.00%"
+      },
+      "related_party_exposure": {
+        "status": "pass",
+        "headline": "0.08%"
+      },
+      "cross_footing_audit": {
+        "status": "pass",
+        "headline": "₹0 Cr gap"
+      }
+    }
+  },
+  "reliance_h1_fy27": {
+    "company_name": "Reliance Industries Limited",
+    "overall_verdict": "needs_source",
+    "counts": {
+      "pass": 3,
+      "watch": 0,
+      "red_flag": 0,
+      "needs_source": 2
+    },
+    "checks": {
+      "cash_conversion": {
+        "status": "pass",
+        "headline": "1.76x"
+      },
+      "receivables_divergence": {
+        "status": "pass",
+        "headline": "+5.63 pts"
+      },
+      "footnote_reconciliation": {
+        "status": "needs_source",
+        "headline": "Needs source"
+      },
+      "related_party_exposure": {
+        "status": "needs_source",
+        "headline": "Needs source"
+      },
+      "cross_footing_audit": {
+        "status": "pass",
+        "headline": "₹0 Cr gap"
+      }
+    }
+  },
+  "sample_planted_error": {
+    "company_name": "Meridian Industrial Demo Ltd",
+    "overall_verdict": "red_flag",
+    "counts": {
+      "pass": 1,
+      "watch": 3,
+      "red_flag": 1,
+      "needs_source": 0
+    },
+    "checks": {
+      "cash_conversion": {
+        "status": "watch",
+        "headline": "0.55x"
+      },
+      "receivables_divergence": {
+        "status": "watch",
+        "headline": "+26.0 pts"
+      },
+      "footnote_reconciliation": {
+        "status": "watch",
+        "headline": "1.042%"
+      },
+      "related_party_exposure": {
+        "status": "pass",
+        "headline": "6.0%"
+      },
+      "cross_footing_audit": {
+        "status": "red_flag",
+        "headline": "₹250 Cr gap"
+      }
+    }
+  },
+  "apexnova_fy26": {
+    "company_name": "ApexNova Industrials Ltd",
+    "overall_verdict": "red_flag",
+    "counts": {
+      "pass": 0,
+      "watch": 1,
+      "red_flag": 4,
+      "needs_source": 0
+    },
+    "checks": {
+      "cash_conversion": {
+        "status": "watch",
+        "headline": "0.63x"
+      },
+      "receivables_divergence": {
+        "status": "red_flag",
+        "headline": "+44.00 pts"
+      },
+      "footnote_reconciliation": {
+        "status": "red_flag",
+        "headline": "38.95%"
+      },
+      "related_party_exposure": {
+        "status": "red_flag",
+        "headline": "19.40%"
+      },
+      "cross_footing_audit": {
+        "status": "red_flag",
+        "headline": "₹64 Cr gap"
+      }
+    }
+  },
+  "veritas_fy26": {
+    "company_name": "Veritas Precision Systems Ltd",
+    "overall_verdict": "pass",
+    "counts": {
+      "pass": 5,
+      "watch": 0,
+      "red_flag": 0,
+      "needs_source": 0
+    },
+    "checks": {
+      "cash_conversion": {
+        "status": "pass",
+        "headline": "1.09x"
+      },
+      "receivables_divergence": {
+        "status": "pass",
+        "headline": "-2.00 pts"
+      },
+      "footnote_reconciliation": {
+        "status": "pass",
+        "headline": "0.00%"
+      },
+      "related_party_exposure": {
+        "status": "pass",
+        "headline": "1.90%"
+      },
+      "cross_footing_audit": {
+        "status": "pass",
+        "headline": "₹0 Cr gap"
+      }
+    }
+  }
+}

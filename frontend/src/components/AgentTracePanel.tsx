@@ -16,15 +16,23 @@ import {
   XCircle,
 } from "lucide-react";
 import type { AuditTraceStep } from "../types/audit";
-import { formatClock, formatDuration } from "./verdict";
+import { formatClock, formatDuration, formatPipelineLabel } from "./verdict";
 
 interface AgentTracePanelProps {
   steps: AuditTraceStep[];
   isRunning: boolean;
   elapsedSeconds: number;
+  executionMode?: string;
+  cached?: boolean;
 }
 
-export function AgentTracePanel({ steps, isRunning, elapsedSeconds }: AgentTracePanelProps) {
+export function AgentTracePanel({
+  steps,
+  isRunning,
+  elapsedSeconds,
+  executionMode,
+  cached,
+}: AgentTracePanelProps) {
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
   const isExpanded = userExpanded !== null ? userExpanded : isRunning || steps.some((s) => s.status === "failed");
 
@@ -52,10 +60,10 @@ export function AgentTracePanel({ steps, isRunning, elapsedSeconds }: AgentTrace
           <h2 className="text-base font-semibold text-ink">Execution trace</h2>
           <span className="text-sm text-ink-muted truncate">
             {isRunning
-              ? `Running verification pipeline (${elapsedSeconds}s elapsed)`
+              ? `${executionMode ? formatPipelineLabel(executionMode) : "Verification pipeline"} (${elapsedSeconds}s elapsed)`
               : hasFailure
                 ? "Audit interrupted"
-                : `${completedCount} milestones verified in ${elapsedSeconds}s`}
+                : `${executionMode ? formatPipelineLabel(executionMode, cached) : `${completedCount} milestones verified`} · ${elapsedSeconds}s`}
           </span>
         </div>
         <div className="shrink-0 font-mono text-xs text-ink-muted tabular-nums">

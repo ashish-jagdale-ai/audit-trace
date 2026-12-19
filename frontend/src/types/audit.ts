@@ -5,7 +5,7 @@
  * check cards, proof drawer evidence, and stateful follow-up payloads strongly typed.
  */
 
-export type CheckStatus = "pass" | "watch" | "red_flag";
+export type CheckStatus = "pass" | "watch" | "red_flag" | "needs_source";
 
 export type CheckId =
   | "cash_conversion"
@@ -61,6 +61,7 @@ export interface ExecutiveSummary {
   pass_count: number;
   watch_count: number;
   red_flag_count: number;
+  needs_source_count: number;
   headline: string;
   key_risks: string[];
 }
@@ -89,6 +90,8 @@ export interface AuditReport {
   source_pdf_name: string;
   source_xlsx_name: string;
   sample_id?: string | null;
+  execution_mode: string;
+  cached: boolean;
   trace_steps: AuditTraceStep[];
   generated_at: string;
 }
@@ -109,12 +112,14 @@ export interface FollowUpResponse {
 
 export interface SamplePacketInfo {
   sample_id: string;
+  tier: "primary" | "secondary";
   title: string;
   subtitle: string;
   company_name: string;
   fiscal_period: string;
   currency_unit: string;
-  expected_profile: "anomalies" | "clean";
+  expected_profile: "anomalies" | "clean" | "stress";
+  badge_summary: string;
   pdf_filename: string;
   xlsx_filename: string;
   pdf_url: string;

@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from google import genai
 
 from backend import config
+from backend.checks import build_followup_context_summary
 from backend.excel_parser import CrossFootingAuditResult, ParsedWorkbook
 from backend.logger import log_function_call, log_genai_interaction, logger
 from backend.pdf_parser import ParsedPdf
@@ -39,6 +40,7 @@ from backend.schemas import (
     ExcelCitation,
     FollowUpResponse,
     PdfCitation,
+    SampleNarrativePayload,
 )
 
 _PLANNER_SYSTEM_INSTRUCTION = """You are AuditTrace AI, a senior forensic financial auditor specializing in Indian corporate filings (Ind AS / SEBI disclosures).
@@ -465,6 +467,78 @@ def run_forensic_planner(workbook: ParsedWorkbook, pdf: ParsedPdf) -> Stage1Resu
     )
 
 
+_FAST_NARRATOR_SYSTEM_INSTRUCTION = """You are AuditTrace AI's institutional financial narrative writer.
+All financial metrics, ratios, verdicts, Python code/stdout, and citations were ALREADY computed deterministically in Python (`backend/checks.py`) and are LOCKED.
+- Write concise, institutional-grade analyst prose referencing the exact locked figures.
+- NEVER change, round differently, invent, or recalculate any number or verdict.
+- If a check has status `needs_source`, explain honestly that the required disclosure is absent from the filing (never imply it is 0 or Pass).
+- Output ONLY valid JSON matching the requested schema."""
+
+
+@log_function_call
+def run_fast_sample_narrator(
+    sample_id: str,
+    locked_payload: AuditReportPayload,
+) -> Tuple[AuditReportPayload, str, str]:
+    """Fast (<15s) narrative-only Gemini 4 Hydrogen call for built-in verified packets.
+
+    Preserves every deterministically computed number, verdict, metric, Python
+    code/stdout block, and citation untouched while storing the full filing
+    context (`store=True`) so Stage 3 `/api/followup` can execute fresh Python
+    math via `previous_interaction_id`.
+    """
+    client = _get_genai_client()
+    context_summary = build_followup_context_summary(sample_id, locked_payload)
+
+    prompt = (
+        "Write crisp analyst summaries for the deterministically verified filing below. "
+        "Keep every number, verdict, and citation faithful to the locked Python output.\n\n"
+        f"{context_summary}\n"
+    )
+
+    interaction, model_used = _create_interaction_with_retry(
+        client=client,
+        stage="fast_sample_narrator",
+        model=config.FORMATTER_MODEL,
+        fallback_model=config.FALLBACK_MODEL,
+        thinking_level=config.FORMATTER_THINKING_LEVEL,
+        input_prompt=prompt,
+        system_instruction=_FAST_NARRATOR_SYSTEM_INSTRUCTION,
+        response_format={
+            "type": "text",
+            "mime_type": "application/json",
+            "schema": SampleNarrativePayload.model_json_schema(),
+        },
+        store=True,
+    )
+    artifacts = extract_interaction_artifacts(interaction, model_used=model_used)
+    raw_json = artifacts.output_text.strip()
+    if raw_json.startswith("```"):
+        raw_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_json, flags=re.IGNORECASE).strip()
+
+    narrative = SampleNarrativePayload.model_validate_json(raw_json)
+
+    # Merge ONLY prose narrative fields onto a copy of the locked deterministic payload
+    summary_by_check = {
+        "cash_conversion": narrative.cash_conversion_summary,
+        "receivables_divergence": narrative.receivables_divergence_summary,
+        "footnote_reconciliation": narrative.footnote_reconciliation_summary,
+        "related_party_exposure": narrative.related_party_exposure_summary,
+        "cross_footing_audit": narrative.cross_footing_audit_summary,
+    }
+    enriched = locked_payload.model_copy(deep=True)
+    if narrative.executive_headline.strip():
+        enriched.executive_summary.headline = narrative.executive_headline.strip()
+    if narrative.key_risks:
+        enriched.executive_summary.key_risks = [k.strip() for k in narrative.key_risks if k.strip()][:4]
+    for check in enriched.checks:
+        note = summary_by_check.get(check.check_id, "").strip()
+        if note:
+            check.summary = note
+
+    return enriched, artifacts.interaction_id, model_used
+
+
 def _reconcile_deterministic_guarantees(
     payload: AuditReportPayload,
     cross_footing: CrossFootingAuditResult,
@@ -500,14 +574,18 @@ def _reconcile_deterministic_guarantees(
     pass_count = sum(1 for c in payload.checks if c.status == "pass")
     watch_count = sum(1 for c in payload.checks if c.status == "watch")
     red_flag_count = sum(1 for c in payload.checks if c.status == "red_flag")
+    needs_source_count = sum(1 for c in payload.checks if c.status == "needs_source")
 
     payload.executive_summary.pass_count = pass_count
     payload.executive_summary.watch_count = watch_count
     payload.executive_summary.red_flag_count = red_flag_count
+    payload.executive_summary.needs_source_count = needs_source_count
     if red_flag_count > 0:
         payload.executive_summary.overall_verdict = "red_flag"
     elif watch_count > 0:
         payload.executive_summary.overall_verdict = "watch"
+    elif needs_source_count > 0:
+        payload.executive_summary.overall_verdict = "needs_source"
     else:
         payload.executive_summary.overall_verdict = "pass"
 

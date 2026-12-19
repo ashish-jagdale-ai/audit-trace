@@ -172,6 +172,11 @@ export function App() {
           steps={traceSteps}
           isRunning={isRunning}
           elapsedSeconds={elapsedSeconds}
+          executionMode={
+            report?.execution_mode ??
+            (activeSampleId ? "deterministic_checks_hydrogen" : "gemini_neon_planner")
+          }
+          cached={report?.cached}
         />
 
         {!report && !isRunning && traceSteps.length === 0 && (

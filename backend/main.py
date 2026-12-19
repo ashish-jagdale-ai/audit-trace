@@ -1,14 +1,19 @@
 """FastAPI server for AuditTrace AI.
 
 Exposes REST and Server-Sent Events (SSE) endpoints connecting the institutional
-fintech React frontend to the deterministic Excel/PDF parsers and the three-stage
-Google GenAI Interactions API forensic verification pipeline:
+fintech React frontend to deterministic forensic checks (`backend/checks.py`),
+Excel/PDF parsers, in-memory verified sample caching, and the Google GenAI
+Interactions API pipelines:
 
-- `GET  /api/health`                           Health check & model config
-- `GET  /api/samples`                          Built-in demo filing packets
-- `GET  /api/samples/{sample_id}/{file_type}`  Download sample PDF or XLSX
-- `POST /api/audit/stream`                     Live SSE forensic audit pipeline
-- `POST /api/followup`                         Stateful `previous_interaction_id` drill-down
+- Built-in sample packets (`infosys_9m_fy26`, `reliance_h1_fy27`,
+  `sample_planted_error`, `apexnova_fy26`, `veritas_fy26`):
+  Fast deterministic-first path (<15s uncached, instant cached) running
+  `backend/checks.py` + single `gemini-4-hydrogen` (`store=True`) narrative call.
+- Custom user PDF + `.xlsx` uploads:
+  Full `gemini-4-neon` (`thinking_level="high"`, `code_execution`) ->
+  `gemini-4-hydrogen` structured synthesis pipeline.
+- Follow-up questions (`/api/followup`):
+  Live stateful `previous_interaction_id` Python recalculation for both paths.
 """
 
 from __future__ import annotations
@@ -19,16 +24,18 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import AsyncGenerator, List, Optional
+from typing import AsyncGenerator, Dict, List, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend import config
+from backend.checks import VERIFIED_PACKETS, run_verified_packet_checks
 from backend.excel_parser import parse_excel_workbook
 from backend.gemini_agent import (
+    run_fast_sample_narrator,
     run_forensic_planner,
     run_scorecard_formatter,
     run_stateful_followup,
@@ -49,7 +56,7 @@ config.ensure_runtime_dirs()
 app = FastAPI(
     title="AuditTrace AI API",
     description="Neuro-Symbolic Financial Filing Verification Agent powered by Gemini 4 Interactions API.",
-    version="1.0.0",
+    version="1.1.0",
 )
 
 app.add_middleware(
@@ -59,6 +66,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# In-memory cache of completed built-in sample AuditReports (retains active interaction_id)
+_SAMPLE_REPORT_CACHE: Dict[str, AuditReport] = {}
+
+
+def clear_sample_cache() -> None:
+    """Clear the in-memory sample report cache (used by tests and manual resets)."""
+    _SAMPLE_REPORT_CACHE.clear()
 
 
 def _utc_now_iso() -> str:
@@ -93,7 +108,7 @@ def _make_trace_step(
 
 
 def _safe_resolve_sample_path(sample_id: str, file_type: str) -> Path:
-    """Resolve a built-in sample PDF or XLSX path safely against the registry."""
+    """Resolve a built-in sample PDF or XLSX path safely against its configured directory."""
     meta = config.SAMPLE_PACKETS.get(sample_id)
     if not meta:
         raise HTTPException(status_code=404, detail=f"Unknown sample_id '{sample_id}'.")
@@ -103,8 +118,9 @@ def _safe_resolve_sample_path(sample_id: str, file_type: str) -> Path:
         filename = meta["xlsx_filename"]
     else:
         raise HTTPException(status_code=400, detail="file_type must be 'pdf' or 'xlsx'.")
-    path = (config.SAMPLES_DIR / filename).resolve()
-    if path.parent != config.SAMPLES_DIR.resolve() or not path.exists():
+    base_dir = config.get_packet_dir(sample_id).resolve()
+    path = (base_dir / filename).resolve()
+    if path.parent != base_dir or not path.exists():
         raise HTTPException(
             status_code=404,
             detail=(
@@ -144,6 +160,7 @@ async def health_check() -> dict:
         "status": "ok",
         "service": "AuditTrace AI",
         "api_key_configured": config.has_gemini_api_key(),
+        "cached_samples": sorted(_SAMPLE_REPORT_CACHE.keys()),
         "models": {
             "planner": config.PLANNER_MODEL,
             "planner_thinking_level": config.PLANNER_THINKING_LEVEL,
@@ -159,20 +176,23 @@ async def health_check() -> dict:
 @app.get("/api/samples", response_model=List[SamplePacketInfo])
 @log_function_call
 async def list_samples() -> List[SamplePacketInfo]:
-    """List built-in downloadable corporate filing packets for instant testing."""
+    """List built-in verified filing packets (3 primary + 2 secondary)."""
     results: List[SamplePacketInfo] = []
     for sample_id, meta in config.SAMPLE_PACKETS.items():
-        pdf_path = config.SAMPLES_DIR / meta["pdf_filename"]
-        xlsx_path = config.SAMPLES_DIR / meta["xlsx_filename"]
+        base_dir = config.get_packet_dir(sample_id)
+        pdf_path = base_dir / meta["pdf_filename"]
+        xlsx_path = base_dir / meta["xlsx_filename"]
         results.append(
             SamplePacketInfo(
                 sample_id=sample_id,
+                tier=meta.get("tier", "secondary"),
                 title=meta["title"],
                 subtitle=meta["subtitle"],
                 company_name=meta["company_name"],
                 fiscal_period=meta["fiscal_period"],
                 currency_unit=meta["currency_unit"],
                 expected_profile=meta["expected_profile"],
+                badge_summary=meta.get("badge_summary", ""),
                 pdf_filename=meta["pdf_filename"],
                 xlsx_filename=meta["xlsx_filename"],
                 pdf_url=f"/api/samples/{sample_id}/pdf",
@@ -201,16 +221,22 @@ async def download_sample_file(sample_id: str, file_type: str) -> FileResponse:
 @app.post("/api/audit/stream")
 async def stream_audit(
     sample_id: Optional[str] = Form(default=None),
+    force_refresh: bool = Form(default=False),
+    force_refresh_query: bool = Query(default=False, alias="force_refresh"),
     pdf_file: Optional[UploadFile] = File(default=None),
     xlsx_file: Optional[UploadFile] = File(default=None),
 ) -> StreamingResponse:
-    """Run the end-to-end forensic verification pipeline and stream SSE telemetry.
+    """Run forensic verification and stream real-time SSE telemetry.
 
-    Accepts either `sample_id` (referencing a built-in packet) OR a paired upload
-    of `pdf_file` (`.pdf`) and `xlsx_file` (`.xlsx`).
+    - Built-in sample packets use the fast deterministic-first pipeline
+      (`backend/checks.py` -> single `gemini-4-hydrogen` narrative call with
+      `store=True`) and cache results in memory for instant repeat runs.
+    - Custom PDF + `.xlsx` uploads run the full `gemini-4-neon` (`high`) +
+      sandboxed `code_execution` planner -> `gemini-4-hydrogen` pipeline.
     """
     audit_id = f"aud_{uuid.uuid4().hex[:12]}"
     selected_sample = sample_id.strip() if sample_id and sample_id.strip() else None
+    should_refresh = bool(force_refresh or force_refresh_query)
 
     if selected_sample:
         pdf_path = _safe_resolve_sample_path(selected_sample, "pdf")
@@ -231,9 +257,10 @@ async def stream_audit(
         )
 
     logger.info(
-        "AUDIT_STREAM_START audit_id=%s sample_id=%s pdf=%s xlsx=%s",
+        "AUDIT_STREAM_START audit_id=%s sample_id=%s force_refresh=%s pdf=%s xlsx=%s",
         audit_id,
         selected_sample,
+        should_refresh,
         source_pdf_name,
         source_xlsx_name,
     )
@@ -246,7 +273,158 @@ async def stream_audit(
             return _sse_event("trace", step.model_dump())
 
         try:
-            # Step 1: Parse Excel workbook & deterministic cross-footing audit
+            # FAST PATH: Built-in verified packets (cached or deterministic-first <15s)
+            if selected_sample and selected_sample in VERIFIED_PACKETS:
+                if not should_refresh and selected_sample in _SAMPLE_REPORT_CACHE:
+                    cached_orig = _SAMPLE_REPORT_CACHE[selected_sample]
+                    t_cache = time.perf_counter()
+                    yield await emit_step(
+                        _make_trace_step(
+                            step_id="cache_hit",
+                            stage="cache",
+                            label="Served from Session Cache",
+                            status="completed",
+                            detail=(
+                                "Deterministic Python (checks.py) → Gemini 4 Hydrogen "
+                                f"cached result loaded (interaction_id={cached_orig.interaction_id})."
+                            ),
+                            duration_ms=(time.perf_counter() - t_cache) * 1000,
+                        )
+                    )
+                    cached_report = cached_orig.model_copy(
+                        update={
+                            "cached": True,
+                            "trace_steps": list(trace_steps),
+                        }
+                    )
+                    yield _sse_event("report", cached_report.model_dump())
+                    yield _sse_event(
+                        "done",
+                        {
+                            "audit_id": cached_report.audit_id,
+                            "interaction_id": cached_report.interaction_id,
+                            "cached": True,
+                        },
+                    )
+                    return
+
+                # Step 1: Pure-Python deterministic forensic engine (<0.05s)
+                t0 = time.perf_counter()
+                yield await emit_step(
+                    _make_trace_step(
+                        step_id="deterministic_checks",
+                        stage="verification",
+                        label="Deterministic Python (checks.py)",
+                        status="running",
+                        detail=f"Computing all 5 forensic checks and verdicts for {selected_sample}.",
+                    )
+                )
+                locked_payload = await asyncio.to_thread(
+                    run_verified_packet_checks, selected_sample
+                )
+                es = locked_payload.executive_summary
+                yield await emit_step(
+                    _make_trace_step(
+                        step_id="deterministic_checks_done",
+                        stage="verification",
+                        label="Deterministic Checks Locked (checks.py)",
+                        status="warning" if es.red_flag_count > 0 else "completed",
+                        detail=(
+                            f"Locked {es.pass_count} Pass · {es.watch_count} Watch · "
+                            f"{es.red_flag_count} Red Flag · {es.needs_source_count} Needs source."
+                        ),
+                        duration_ms=(time.perf_counter() - t0) * 1000,
+                    )
+                )
+
+                # Step 2: Light file-integrity check confirming paired evidence exists
+                t1 = time.perf_counter()
+                yield await emit_step(
+                    _make_trace_step(
+                        step_id="verify_evidence_files",
+                        stage="ingestion",
+                        label="Evidence Files Verified",
+                        status="completed",
+                        detail=f"Verified downloadable sources {source_pdf_name} & {source_xlsx_name}.",
+                        duration_ms=(time.perf_counter() - t1) * 1000,
+                    )
+                )
+
+                if not config.has_gemini_api_key():
+                    err_msg = (
+                        "GEMINI_API_KEY is not configured. Copy .env.example to .env and add your "
+                        "Gemini API key before running a live forensic audit."
+                    )
+                    yield await emit_step(
+                        _make_trace_step(
+                            step_id="api_key_missing",
+                            stage="synthesis",
+                            label="Gemini API Key Missing",
+                            status="failed",
+                            detail=err_msg,
+                        )
+                    )
+                    yield _sse_event("error", {"code": "MISSING_API_KEY", "message": err_msg})
+                    return
+
+                # Step 3: Single fast Gemini 4 Hydrogen call (narrative + live interaction_id)
+                t2 = time.perf_counter()
+                yield await emit_step(
+                    _make_trace_step(
+                        step_id="fast_narrator",
+                        stage="synthesis",
+                        label=f"{config.FORMATTER_MODEL} Analyst Summary",
+                        status="running",
+                        detail=(
+                            "Generating concise narrative summaries around locked checks.py numbers "
+                            "and opening a stateful follow-up session (store=True)."
+                        ),
+                    )
+                )
+                enriched_payload, interaction_id, model_used = await asyncio.to_thread(
+                    run_fast_sample_narrator, selected_sample, locked_payload
+                )
+                yield await emit_step(
+                    _make_trace_step(
+                        step_id="fast_narrator_done",
+                        stage="synthesis",
+                        label="Verified Scorecard Ready",
+                        status="completed",
+                        detail=(
+                            f"Deterministic Python (checks.py) → {model_used} finished "
+                            f"(interaction_id={interaction_id})."
+                        ),
+                        duration_ms=(time.perf_counter() - t2) * 1000,
+                    )
+                )
+
+                report = AuditReport(
+                    **enriched_payload.model_dump(),
+                    audit_id=audit_id,
+                    interaction_id=interaction_id,
+                    planner_model="deterministic-python/checks.py",
+                    formatter_model=model_used,
+                    source_pdf_name=source_pdf_name,
+                    source_xlsx_name=source_xlsx_name,
+                    sample_id=selected_sample,
+                    execution_mode="deterministic_checks_hydrogen",
+                    cached=False,
+                    trace_steps=trace_steps,
+                    generated_at=_utc_now_iso(),
+                )
+                _SAMPLE_REPORT_CACHE[selected_sample] = report
+                yield _sse_event("report", report.model_dump())
+                yield _sse_event(
+                    "done",
+                    {
+                        "audit_id": audit_id,
+                        "interaction_id": interaction_id,
+                        "cached": False,
+                    },
+                )
+                return
+
+            # FULL CUSTOM UPLOAD PATH: Gemini 4 Neon (high) + code_execution -> Hydrogen
             t0 = time.perf_counter()
             yield await emit_step(
                 _make_trace_step(
@@ -275,7 +453,6 @@ async def stream_audit(
                 )
             )
 
-            # Step 2: Parse PDF report & index footnotes
             t1 = time.perf_counter()
             yield await emit_step(
                 _make_trace_step(
@@ -318,13 +495,12 @@ async def stream_audit(
                 yield _sse_event("error", {"code": "MISSING_API_KEY", "message": err_msg})
                 return
 
-            # Step 3: Stage 1 — Gemini 4 Neon planner + code_execution sandbox
             t2 = time.perf_counter()
             yield await emit_step(
                 _make_trace_step(
                     step_id="stage1_planner",
                     stage="planning",
-                    label=f"{config.PLANNER_MODEL} Planning & Python Execution",
+                    label=f"{config.PLANNER_MODEL} Planner + Python Sandbox (Custom Upload)",
                     status="running",
                     detail=(
                         f"Running high-thinking forensic plan ({config.PLANNER_THINKING_LEVEL}) "
@@ -348,7 +524,6 @@ async def stream_audit(
                 )
             )
 
-            # Step 4: Stage 2 — Gemini 4 Hydrogen structured JSON synthesis
             t3 = time.perf_counter()
             yield await emit_step(
                 _make_trace_step(
@@ -360,6 +535,7 @@ async def stream_audit(
                 )
             )
             stage2 = await asyncio.to_thread(run_scorecard_formatter, stage1, workbook)
+            es = stage2.payload.executive_summary
             yield await emit_step(
                 _make_trace_step(
                     step_id="stage2_formatter_done",
@@ -368,9 +544,8 @@ async def stream_audit(
                     status="completed",
                     detail=(
                         f"Validated 5 checks via {stage2.model_used}: "
-                        f"{stage2.payload.executive_summary.pass_count} Pass · "
-                        f"{stage2.payload.executive_summary.watch_count} Watch · "
-                        f"{stage2.payload.executive_summary.red_flag_count} Red Flag."
+                        f"{es.pass_count} Pass · {es.watch_count} Watch · "
+                        f"{es.red_flag_count} Red Flag · {es.needs_source_count} Needs source."
                     ),
                     duration_ms=(time.perf_counter() - t3) * 1000,
                 )
@@ -385,13 +560,15 @@ async def stream_audit(
                 source_pdf_name=source_pdf_name,
                 source_xlsx_name=source_xlsx_name,
                 sample_id=selected_sample,
+                execution_mode="gemini_neon_planner",
+                cached=False,
                 trace_steps=trace_steps,
                 generated_at=_utc_now_iso(),
             )
             yield _sse_event("report", report.model_dump())
             yield _sse_event(
                 "done",
-                {"audit_id": audit_id, "interaction_id": stage1.interaction_id},
+                {"audit_id": audit_id, "interaction_id": stage1.interaction_id, "cached": False},
             )
 
         except Exception as exc:

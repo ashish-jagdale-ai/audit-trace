@@ -1,8 +1,8 @@
 """Pydantic v2 data contracts for AuditTrace AI.
 
-Defines the structured schemas shared across parsers, the Gemini Interactions API
-Stage 2 formatter (via `model_json_schema()`), FastAPI REST/SSE responses, and
-the React frontend.
+Defines the structured schemas shared across deterministic checks, parsers,
+the Gemini Interactions API formatters (via `model_json_schema()`), FastAPI
+REST/SSE responses, and the React frontend.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-CheckStatus = Literal["pass", "watch", "red_flag"]
+CheckStatus = Literal["pass", "watch", "red_flag", "needs_source"]
 
 CheckId = Literal[
     "cash_conversion",
@@ -88,9 +88,11 @@ class ForensicCheckCard(BaseModel):
 
     check_id: CheckId = Field(description="Canonical identifier of the forensic check.")
     title: str = Field(description="Display title of the forensic check.")
-    status: CheckStatus = Field(description="Verdict: pass, watch, or red_flag.")
+    status: CheckStatus = Field(
+        description="Verdict: pass, watch, red_flag, or needs_source."
+    )
     headline_metric: str = Field(
-        description="Primary quantified delta or ratio, e.g. OCF/PAT 0.63x."
+        description="Primary quantified delta or ratio, e.g. 1.21x or Needs source."
     )
     summary: str = Field(
         description="Concise 1-2 sentence analyst finding grounded in computed numbers."
@@ -116,6 +118,9 @@ class ExecutiveSummary(BaseModel):
     pass_count: int = Field(description="Count of checks with status=pass.")
     watch_count: int = Field(description="Count of checks with status=watch.")
     red_flag_count: int = Field(description="Count of checks with status=red_flag.")
+    needs_source_count: int = Field(
+        default=0, description="Count of checks with status=needs_source."
+    )
     headline: str = Field(
         description="One-sentence executive takeaway for analysts and judges."
     )
@@ -147,6 +152,36 @@ class AuditReportPayload(BaseModel):
     )
 
 
+class SampleNarrativePayload(BaseModel):
+    """Compact narrative-only JSON schema for fast (<15s) built-in sample runs.
+
+    Numbers, verdicts, Python code/stdout, and citations are locked deterministically
+    in `backend/checks.py`; Gemini 4 Hydrogen writes ONLY these concise prose fields.
+    """
+
+    executive_headline: str = Field(
+        description="One crisp institutional takeaway sentence referencing exact locked numbers."
+    )
+    key_risks: List[str] = Field(
+        description="2 to 4 concise bullet takeaways summarizing risks or clean/missing items."
+    )
+    cash_conversion_summary: str = Field(
+        description="1-2 sentence analyst note explaining the locked Cash Conversion result."
+    )
+    receivables_divergence_summary: str = Field(
+        description="1-2 sentence analyst note explaining the locked Receivables Divergence result."
+    )
+    footnote_reconciliation_summary: str = Field(
+        description="1-2 sentence analyst note explaining the locked Footnote Debt Reconciliation result."
+    )
+    related_party_exposure_summary: str = Field(
+        description="1-2 sentence analyst note explaining the locked Related-Party Exposure result."
+    )
+    cross_footing_audit_summary: str = Field(
+        description="1-2 sentence analyst note explaining the locked Cross-Footing Audit result."
+    )
+
+
 class AuditTraceStep(BaseModel):
     """Single observable execution step streamed via Server-Sent Events (SSE)."""
 
@@ -169,6 +204,14 @@ class AuditReport(AuditReportPayload):
     source_pdf_name: str
     source_xlsx_name: str
     sample_id: Optional[str] = None
+    execution_mode: str = Field(
+        default="gemini_neon_planner",
+        description="Pipeline path used: 'deterministic_checks_hydrogen' or 'gemini_neon_planner'.",
+    )
+    cached: bool = Field(
+        default=False,
+        description="True when served directly from in-memory built-in packet cache.",
+    )
     trace_steps: List[AuditTraceStep] = Field(default_factory=list)
     generated_at: str
 
@@ -207,12 +250,14 @@ class SamplePacketInfo(BaseModel):
     """Metadata describing a built-in downloadable corporate filing sample packet."""
 
     sample_id: str
+    tier: Literal["primary", "secondary"] = "primary"
     title: str
     subtitle: str
     company_name: str
     fiscal_period: str
     currency_unit: str
-    expected_profile: Literal["anomalies", "clean"]
+    expected_profile: Literal["anomalies", "clean", "stress"]
+    badge_summary: str = ""
     pdf_filename: str
     xlsx_filename: str
     pdf_url: str

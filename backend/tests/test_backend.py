@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import config
+from backend.checks import run_verified_packet_checks
 from backend.excel_parser import parse_excel_workbook
 from backend.gemini_agent import (
     _create_interaction_with_retry,
@@ -236,8 +237,17 @@ def test_fastapi_endpoints() -> None:
     r_samples = client.get("/api/samples")
     assert r_samples.status_code == 200
     samples = r_samples.json()
-    assert len(samples) == 2
+    assert len(samples) == 5
+    assert sum(1 for s in samples if s["tier"] == "primary") == 3
+    assert sum(1 for s in samples if s["tier"] == "secondary") == 2
     assert all(s["files_ready"] is True for s in samples)
+
+    # Verify all 3 primary packet PDFs & XLSXs are downloadable
+    for sid in ("infosys_9m_fy26", "reliance_h1_fy27", "sample_planted_error"):
+        rp = client.get(f"/api/samples/{sid}/pdf")
+        rx = client.get(f"/api/samples/{sid}/xlsx")
+        assert rp.status_code == 200 and rp.headers["content-type"] == "application/pdf"
+        assert rx.status_code == 200 and "spreadsheetml" in rx.headers["content-type"]
 
     r_pdf = client.get("/api/samples/apexnova_fy26/pdf")
     assert r_pdf.status_code == 200
@@ -251,3 +261,104 @@ def test_fastapi_endpoints() -> None:
 
     r_bad = client.post("/api/audit/stream", data={})
     assert r_bad.status_code == 400
+
+
+def test_verified_packet_infosys_9m_fy26() -> None:
+    """Infosys 9M FY26 must reproduce exact numbers and 5/5 Pass."""
+    res = run_verified_packet_checks("infosys_9m_fy26")
+    by_id = {c.check_id: c for c in res.checks}
+
+    assert by_id["cash_conversion"].status == "pass"
+    assert by_id["cash_conversion"].headline_metric == "1.21x"
+
+    assert by_id["receivables_divergence"].status == "pass"
+    assert by_id["receivables_divergence"].headline_metric == "-0.03 pts"
+
+    assert by_id["footnote_reconciliation"].status == "pass"
+    assert by_id["footnote_reconciliation"].headline_metric == "0.00%"
+
+    assert by_id["related_party_exposure"].status == "pass"
+    assert by_id["related_party_exposure"].headline_metric == "0.08%"
+
+    assert by_id["cross_footing_audit"].status == "pass"
+    assert by_id["cross_footing_audit"].headline_metric == "₹0 Cr gap"
+
+    assert res.executive_summary.pass_count == 5
+    assert res.executive_summary.watch_count == 0
+    assert res.executive_summary.red_flag_count == 0
+    assert res.executive_summary.needs_source_count == 0
+    assert res.executive_summary.overall_verdict == "pass"
+
+    # Confirm Excel workbook also foots cleanly with zero discrepancies
+    wb = parse_excel_workbook(config.DATA_DIR / config.SAMPLE_PACKETS["infosys_9m_fy26"]["xlsx_filename"])
+    assert wb.cell_index["BalanceSheet!C13"].value == pytest.approx(143384.0)
+    assert wb.cell_index["BalanceSheet!C22"].value == pytest.approx(143384.0)
+    assert wb.cross_footing.passed is True
+
+
+def test_verified_packet_reliance_h1_fy27() -> None:
+    """Reliance H1 FY27 must produce 3 Pass and 2 honest Needs source verdicts."""
+    res = run_verified_packet_checks("reliance_h1_fy27")
+    by_id = {c.check_id: c for c in res.checks}
+
+    assert by_id["cash_conversion"].status == "pass"
+    assert by_id["cash_conversion"].headline_metric == "1.76x"
+
+    assert by_id["receivables_divergence"].status == "pass"
+    assert by_id["receivables_divergence"].headline_metric == "+5.63 pts"
+
+    # Missing disclosures MUST return needs_source, NEVER default to 0 / pass
+    assert by_id["footnote_reconciliation"].status == "needs_source"
+    assert by_id["footnote_reconciliation"].headline_metric == "Needs source"
+
+    assert by_id["related_party_exposure"].status == "needs_source"
+    assert by_id["related_party_exposure"].headline_metric == "Needs source"
+
+    assert by_id["cross_footing_audit"].status == "pass"
+    assert by_id["cross_footing_audit"].headline_metric == "₹0 Cr gap"
+
+    assert res.executive_summary.pass_count == 3
+    assert res.executive_summary.watch_count == 0
+    assert res.executive_summary.red_flag_count == 0
+    assert res.executive_summary.needs_source_count == 2
+    assert res.executive_summary.overall_verdict == "needs_source"
+
+    wb = parse_excel_workbook(config.DATA_DIR / config.SAMPLE_PACKETS["reliance_h1_fy27"]["xlsx_filename"])
+    assert wb.cell_index["BalanceSheet!C13"].value == pytest.approx(2275033.0)
+    assert wb.cell_index["BalanceSheet!C22"].value == pytest.approx(2275033.0)
+    assert wb.cross_footing.passed is True
+
+
+def test_verified_packet_sample_planted_error() -> None:
+    """Sample packet must produce 1 Pass, 3 Watch, and 1 Red Flag (₹250 Cr gap)."""
+    res = run_verified_packet_checks("sample_planted_error")
+    by_id = {c.check_id: c for c in res.checks}
+
+    assert by_id["cash_conversion"].status == "watch"
+    assert by_id["cash_conversion"].headline_metric == "0.55x"
+
+    assert by_id["receivables_divergence"].status == "watch"
+    assert by_id["receivables_divergence"].headline_metric == "+26.0 pts"
+
+    assert by_id["footnote_reconciliation"].status == "watch"
+    assert by_id["footnote_reconciliation"].headline_metric == "1.042%"
+
+    assert by_id["related_party_exposure"].status == "pass"
+    assert by_id["related_party_exposure"].headline_metric == "6.0%"
+
+    assert by_id["cross_footing_audit"].status == "red_flag"
+    assert by_id["cross_footing_audit"].headline_metric == "₹250 Cr gap"
+
+    assert res.executive_summary.pass_count == 1
+    assert res.executive_summary.watch_count == 3
+    assert res.executive_summary.red_flag_count == 1
+    assert res.executive_summary.needs_source_count == 0
+    assert res.executive_summary.overall_verdict == "red_flag"
+
+    # Verify underlying Excel workbook matches reported vs computed gap
+    wb = parse_excel_workbook(config.DATA_DIR / config.SAMPLE_PACKETS["sample_planted_error"]["xlsx_filename"])
+    assert wb.cell_index["BalanceSheet!C13"].value == pytest.approx(15250.0)
+    assert wb.cell_index["BalanceSheet!C8"].value + wb.cell_index["BalanceSheet!C12"].value == pytest.approx(15000.0)
+    assert wb.cell_index["BalanceSheet!C13"].value - (
+        wb.cell_index["BalanceSheet!C8"].value + wb.cell_index["BalanceSheet!C12"].value
+    ) == pytest.approx(250.0)

@@ -5,7 +5,7 @@
  * fintech emerald, amber, and crimson color tokens meeting WCAG AA contrast.
  */
 
-import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileQuestion, XCircle } from "lucide-react";
 import type { CheckStatus } from "../types/audit";
 
 export const VERDICT_META: Record<
@@ -43,7 +43,23 @@ export const VERDICT_META: Record<
     subtleBgClass: "bg-flag-bg",
     borderClass: "border-flag-border",
   },
+  needs_source: {
+    label: "Needs source",
+    pillClass: "bg-missing-bg text-missing border-missing-border",
+    accentBarClass: "bg-missing",
+    textClass: "text-missing",
+    subtleBgClass: "bg-missing-bg",
+    borderClass: "border-missing-border",
+  },
 };
+
+export function formatPipelineLabel(mode: string, cached?: boolean): string {
+  const base =
+    mode === "deterministic_checks_hydrogen"
+      ? "Deterministic Python (checks.py) → Gemini 4 Hydrogen"
+      : "Gemini 4 Neon Planner + Python Sandbox (Custom Upload)";
+  return cached ? `${base} · Cached` : base;
+}
 
 export function formatModelName(raw: string): string {
   const known: Record<string, string> = {
@@ -77,7 +93,13 @@ export function formatClock(iso: string): string {
 export function VerdictPill({ status, size = "sm" }: { status: CheckStatus; size?: "sm" | "md" }) {
   const meta = VERDICT_META[status];
   const Icon =
-    status === "pass" ? CheckCircle2 : status === "watch" ? AlertTriangle : XCircle;
+    status === "pass"
+      ? CheckCircle2
+      : status === "watch"
+        ? AlertTriangle
+        : status === "needs_source"
+          ? FileQuestion
+          : XCircle;
   const sizing = size === "md" ? "px-3 py-1 text-sm gap-1.5" : "px-2.5 py-0.5 text-xs gap-1.5";
   return (
     <span

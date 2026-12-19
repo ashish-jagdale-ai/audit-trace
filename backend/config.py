@@ -2,8 +2,9 @@
 
 Loads environment variables via python-dotenv and defines a single source of
 truth for file paths, Gemini 4 model identifiers, thinking levels, retry and
-fallback settings, forensic check thresholds, server ports, and built-in sample
-corporate filing packet metadata.
+fallback settings, calibrated forensic check thresholds, server ports, and
+built-in sample corporate filing packet metadata (3 primary verified packets
+plus 2 secondary extra demo packets).
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from dotenv import load_dotenv
 # Paths
 BACKEND_DIR: Path = Path(__file__).resolve().parent
 REPO_ROOT: Path = BACKEND_DIR.parent
+DATA_DIR: Path = BACKEND_DIR / "data"
 SAMPLES_DIR: Path = BACKEND_DIR / "samples"
 UPLOADS_DIR: Path = REPO_ROOT / "uploads"
 
@@ -89,52 +91,120 @@ MAX_UPLOAD_SIZE_BYTES: int = 25 * 1024 * 1024  # 25 MB per uploaded file
 # Observability Logging Configuration
 LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO"
 
-# Forensic Verification Thresholds (shared by deterministic Python & LLM planner prompts)
+# Calibrated Forensic Verification Thresholds (shared by backend/checks.py & LLM prompts)
 FORENSIC_THRESHOLDS: Dict[str, Dict[str, float]] = {
     "cash_conversion": {
-        "pass_min_ocf_pat_ratio": 0.85,
-        "watch_min_ocf_pat_ratio": 0.65,
-        "watch_yoy_gap_pct_pts": 15.0,
-        "red_flag_yoy_gap_pct_pts": 25.0,
+        "pass_min_ratio": 0.80,   # Pass >= 0.80x
+        "watch_min_ratio": 0.50,  # Watch 0.50x to <0.80x; Red Flag < 0.50x
     },
     "receivables_divergence": {
-        "pass_max_growth_gap_pct_pts": 10.0,
-        "watch_max_growth_gap_pct_pts": 25.0,
-        "pass_max_dso_delta_days": 8.0,
-        "watch_max_dso_delta_days": 18.0,
+        "pass_max_pts": 10.0,     # Pass <= +10.0 pts
+        "watch_max_pts": 30.0,    # Watch > +10.0 to <= +30.0 pts; Red Flag > +30.0 pts
     },
     "footnote_reconciliation": {
-        "pass_max_variance_abs": 5.0,  # INR Crore
-        "watch_max_variance_abs": 25.0,  # INR Crore
-        "pass_max_variance_pct": 2.0,
-        "watch_max_variance_pct": 10.0,
+        "pass_max_gap_pct": 1.00,   # Pass <= 1.00%
+        "watch_max_gap_pct": 5.00,  # Watch > 1.00% to <= 5.00%; Red Flag > 5.00%
     },
     "related_party_exposure": {
-        "pass_max_pct_of_revenue": 5.0,
-        "watch_max_pct_of_revenue": 10.0,
+        "pass_max_pct": 10.0,     # Pass <= 10.0%
+        "watch_max_pct": 15.0,    # Watch > 10.0% to <= 15.0%; Red Flag > 15.0%
     },
     "cross_footing_audit": {
-        "tolerance": 0.01,  # INR Crore rounding tolerance
+        "tolerance": 0.0,         # Pass == 0; Red Flag > 0 (float epsilon 1e-6 applied in code)
     },
 }
 
-# Built-in Demo Sample Packets Registry
+# Built-in Demo Sample Packets Registry (3 primary first-class + 2 secondary)
 SAMPLE_PACKETS: Dict[str, Dict[str, Any]] = {
+    "infosys_9m_fy26": {
+        "sample_id": "infosys_9m_fy26",
+        "tier": "primary",
+        "storage_dir": "data",
+        "title": "Infosys 9M FY26",
+        "subtitle": "Consolidated Ind AS, ₹ Cr — Real Clean",
+        "company_name": "Infosys Limited",
+        "fiscal_period": "9M FY26 (vs 9M FY25 / Dec-24)",
+        "currency_unit": "₹ Crore",
+        "expected_profile": "clean",
+        "badge_summary": "5/5 Pass",
+        "pdf_filename": "infosys_9m_fy26_report.pdf",
+        "xlsx_filename": "infosys_9m_fy26_financials.xlsx",
+        "description": (
+            "Real consolidated Ind AS filing evidence packet: OCF/PAT 1.21x, "
+            "receivables gap -0.03 pts, lease debt 0.00% variance, KMP related-party "
+            "compensation 0.08% of revenue, and ₹0 Cr cross-footing gap."
+        ),
+        "suggested_questions": [
+            "Compute Infosys 9M FY26 Free Cash Flow margin and compare receivables growth vs revenue growth.",
+            "Verify Debt-to-Equity when Ind AS 116 lease liabilities of ₹8,796 Cr are treated as financial debt.",
+            "Check how sensitive 9M FY26 PAT would be if operating cash conversion dropped to 0.85x.",
+        ],
+    },
+    "reliance_h1_fy27": {
+        "sample_id": "reliance_h1_fy27",
+        "tier": "primary",
+        "storage_dir": "data",
+        "title": "Reliance H1 FY27",
+        "subtitle": "Consolidated, ₹ Cr — Real Stress",
+        "company_name": "Reliance Industries Limited",
+        "fiscal_period": "H1 FY27 (vs H1 FY26 / Sep-25)",
+        "currency_unit": "₹ Crore",
+        "expected_profile": "stress",
+        "badge_summary": "3 Pass · 2 Needs source",
+        "pdf_filename": "reliance_h1_fy27_report.pdf",
+        "xlsx_filename": "reliance_h1_fy27_financials.xlsx",
+        "description": (
+            "Real consolidated interim filing stress test: strong cash conversion (1.76x) "
+            "and +5.63 pts receivables gap, exact Balance Sheet footing (₹22,75,033 Cr), "
+            "and honest Needs source verdicts where quarterly debt/RPT footnotes are absent."
+        ),
+        "suggested_questions": [
+            "Recalculate Reliance H1 FY27 Debt-to-Equity including Ind AS 116 lease liabilities from BalanceSheet and Note 7.",
+            "Estimate excess cash tied up in Trade Receivables if receivables had grown at the same YoY% as revenue.",
+            "Why are Debt Reconciliation and Related-Party Exposure marked Needs source instead of Pass or 0%?",
+        ],
+    },
+    "sample_planted_error": {
+        "sample_id": "sample_planted_error",
+        "tier": "primary",
+        "storage_dir": "data",
+        "title": "Sample (Planted ₹250 Cr Error)",
+        "subtitle": "Calibrated Forensic Test Case — Mixed Verdicts",
+        "company_name": "Meridian Industrial Demo Ltd",
+        "fiscal_period": "FY26 (vs FY25)",
+        "currency_unit": "₹ Crore",
+        "expected_profile": "anomalies",
+        "badge_summary": "1 Pass · 3 Watch · 1 Red Flag",
+        "pdf_filename": "sample_planted_error_report.pdf",
+        "xlsx_filename": "sample_planted_error_financials.xlsx",
+        "description": (
+            "Controlled benchmark packet producing 1 Pass (6.0% RPT), 3 Watch "
+            "(OCF/PAT 0.55x, receivables +26.0 pts, debt gap 1.042%), and "
+            "1 Red Flag (planted ₹250 Cr Total Assets cross-footing gap)."
+        ),
+        "suggested_questions": [
+            "Quantify the Balance Sheet impact of correcting the planted ₹250 Cr Total Assets cross-footing gap.",
+            "Recalculate Debt-to-Equity using Footnote Debt of ₹2,425 Cr vs Balance Sheet Debt of ₹2,400 Cr.",
+            "If OCF matched the 0.80x Pass threshold on PAT of ₹1,000 Cr, how much extra cash flow would be needed?",
+        ],
+    },
     "apexnova_fy26": {
         "sample_id": "apexnova_fy26",
+        "tier": "secondary",
+        "storage_dir": "samples",
         "title": "ApexNova Industrials Ltd (FY26)",
-        "subtitle": "Red-Flag Demo Case · 5 Intentional Verifiable Anomalies",
+        "subtitle": "Extra Demo Case — Planted Anomalies",
         "company_name": "ApexNova Industrials Ltd",
         "fiscal_period": "FY26 (vs FY25)",
         "currency_unit": "₹ Crore",
         "expected_profile": "anomalies",
+        "badge_summary": "1 Watch · 4 Red Flag",
         "pdf_filename": "apexnova_fy26_report.pdf",
         "xlsx_filename": "apexnova_fy26_financials.xlsx",
         "description": (
-            "Manufacturing & EPC filing containing paper-profit cash divergence, "
+            "Secondary manufacturing & EPC filing with paper-profit cash divergence, "
             "receivables spike, ₹185 Cr off-balance-sheet obligations in Note 14, "
-            "19.4% promoter related-party revenue concentration, and a faulty SUM "
-            "range in Schedules!C11."
+            "19.4% promoter related-party revenue, and faulty SUM range Schedules!C11."
         ),
         "suggested_questions": [
             "Recalculate Debt-to-Equity including the off-balance-sheet lease and SPV obligations from Note 14.",
@@ -144,18 +214,21 @@ SAMPLE_PACKETS: Dict[str, Dict[str, Any]] = {
     },
     "veritas_fy26": {
         "sample_id": "veritas_fy26",
+        "tier": "secondary",
+        "storage_dir": "samples",
         "title": "Veritas Precision Systems Ltd (FY26)",
-        "subtitle": "Clean Control Case · Fully Reconciled Across All 5 Checks",
+        "subtitle": "Extra Demo Case — Clean Control",
         "company_name": "Veritas Precision Systems Ltd",
         "fiscal_period": "FY26 (vs FY25)",
         "currency_unit": "₹ Crore",
         "expected_profile": "clean",
+        "badge_summary": "5/5 Pass",
         "pdf_filename": "veritas_fy26_report.pdf",
         "xlsx_filename": "veritas_fy26_financials.xlsx",
         "description": (
-            "Precision engineering filing where OCF tracks PAT, DSO improves, "
-            "Note 14 leases match Balance Sheet debt, related-party sales stay "
-            "at 1.9% of revenue, and all Excel subtotals foot exactly."
+            "Secondary precision engineering filing where OCF tracks PAT, DSO improves, "
+            "Note 14 leases match Balance Sheet debt, related-party sales stay at 1.9% "
+            "of revenue, and all Excel subtotals foot exactly."
         ),
         "suggested_questions": [
             "Verify Veritas Precision's Free Cash Flow (OCF minus CapEx) and Free Cash Flow conversion ratio for FY25 and FY26.",
@@ -164,6 +237,14 @@ SAMPLE_PACKETS: Dict[str, Dict[str, Any]] = {
         ],
     },
 }
+
+
+def get_packet_dir(sample_id: str) -> Path:
+    """Return the directory (`DATA_DIR` or `SAMPLES_DIR`) storing a registered packet."""
+    meta = SAMPLE_PACKETS.get(sample_id)
+    if meta and meta.get("storage_dir") == "data":
+        return DATA_DIR
+    return SAMPLES_DIR
 
 
 def get_gemini_api_key() -> str:
@@ -178,6 +259,7 @@ def has_gemini_api_key() -> bool:
 
 
 def ensure_runtime_dirs() -> None:
-    """Ensure sample and runtime upload directories exist on disk."""
+    """Ensure data, sample, and runtime upload directories exist on disk."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
     SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)

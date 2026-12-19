@@ -1,13 +1,16 @@
 /**
- * Dual filing upload zones and 1-click sample packet launcher.
+ * Dual filing upload zones and verified sample packet launcher.
  *
- * Lets analysts drag-and-drop or browse paired corporate filings (`.pdf` + `.xlsx`)
- * or instantly run either built-in demo packet (`ApexNova FY26` anomalies case or
- * `Veritas FY26` clean control case), with direct links to download sample files.
+ * Surfaces the 3 primary verified packets prominently (`Infosys 9M FY26`,
+ * `Reliance H1 FY27`, `Sample (Planted ₹250 Cr Error)`) as first-class 1-click
+ * demo buttons while keeping extra packets (`ApexNova FY26`, `Veritas FY26`)
+ * cleanly accessible under a collapsible "More demo packets" toggle.
  */
 
 import { useRef, useState } from "react";
 import {
+  ChevronDown,
+  ChevronRight,
   Download,
   FileSpreadsheet,
   FileText,
@@ -86,7 +89,7 @@ function FileDropZone({
           if (disabled) return;
           acceptFile(e.dataTransfer.files[0]);
         }}
-        className={`transition-surface group flex w-full items-center gap-3.5 rounded-lg border px-4 py-3.5 text-left ${
+        className={`transition-surface group flex w-full items-center gap-3.5 rounded-lg border px-4 py-3 text-left ${
           isDragging
             ? "border-ink bg-parchment"
             : file
@@ -95,19 +98,19 @@ function FileDropZone({
         } ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
       >
         <div
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md border ${
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border ${
             file
               ? "border-ink bg-ink text-white"
               : "border-line bg-surface text-ink-secondary group-hover:text-ink"
           }`}
         >
-          {file ? <IconComponent className="h-5 w-5" /> : <Upload className="h-4.5 w-4.5" />}
+          {file ? <IconComponent className="h-4.5 w-4.5" /> : <Upload className="h-4 w-4" />}
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold text-ink">
             {file ? file.name : title}
           </div>
-          <div className="truncate text-sm text-ink-muted">
+          <div className="truncate text-xs text-ink-muted">
             {file ? `${(file.size / 1024).toFixed(1)} KB ready` : helper}
           </div>
         </div>
@@ -149,6 +152,76 @@ function FileDropZone({
   );
 }
 
+function SampleRow({
+  sample,
+  isRunning,
+  activeSampleId,
+  onRunSample,
+}: {
+  sample: SamplePacketInfo;
+  isRunning: boolean;
+  activeSampleId: string | null;
+  onRunSample: (sampleId: string) => void;
+}) {
+  const isThisRunning = isRunning && activeSampleId === sample.sample_id;
+  const profileTone =
+    sample.expected_profile === "clean"
+      ? "text-pass"
+      : sample.expected_profile === "stress"
+        ? "text-missing"
+        : "text-flag";
+
+  return (
+    <div className="flex flex-col gap-2.5 rounded-lg border border-line bg-canvas/70 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-sm font-bold text-ink leading-snug">{sample.title}</div>
+          <div className="text-xs text-ink-muted mt-0.5">{sample.subtitle}</div>
+        </div>
+      </div>
+
+      <div className={`font-mono text-xs font-semibold tabular-nums ${profileTone}`}>
+        {sample.badge_summary}
+      </div>
+
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
+        <button
+          type="button"
+          disabled={isRunning || !sample.files_ready}
+          onClick={() => onRunSample(sample.sample_id)}
+          className="transition-surface inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-semibold text-ink hover:border-ink hover:bg-parchment disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+        >
+          {isThisRunning ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Play className="h-3.5 w-3.5" />
+          )}
+          Run packet
+        </button>
+
+        <div className="flex items-center gap-2.5 text-xs">
+          <a
+            href={sample.pdf_url}
+            download={sample.pdf_filename}
+            className="transition-surface inline-flex items-center gap-1 text-ink-muted hover:text-ink"
+          >
+            <Download className="h-3 w-3" />
+            PDF
+          </a>
+          <a
+            href={sample.xlsx_url}
+            download={sample.xlsx_filename}
+            className="transition-surface inline-flex items-center gap-1 text-ink-muted hover:text-ink"
+          >
+            <Download className="h-3 w-3" />
+            XLSX
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function UploadAndSampleBar({
   samples,
   pdfFile,
@@ -161,25 +234,87 @@ export function UploadAndSampleBar({
   onRunSample,
   onCancel,
 }: UploadAndSampleBarProps) {
+  const [showSecondary, setShowSecondary] = useState(false);
   const canRunUpload = Boolean(pdfFile && xlsxFile && !isRunning);
+
+  const primarySamples = samples.filter((s) => s.tier === "primary");
+  const secondarySamples = samples.filter((s) => s.tier !== "primary");
 
   return (
     <section
-      aria-label="Filing upload and demo packets"
-      className="rounded-xl border border-line bg-surface p-5 sm:p-6"
+      aria-label="Verified demo packets and custom filing upload"
+      className="rounded-xl border border-line bg-surface p-5 sm:p-6 space-y-6"
     >
-      <div className="grid gap-6 lg:grid-cols-12 lg:gap-8">
-        <div className="lg:col-span-7 flex flex-col gap-4">
-          <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
             <h1 className="text-2xl font-bold tracking-tight text-ink">
               Verify corporate filings with deterministic Python
             </h1>
-            <p className="text-sm text-ink-secondary max-w-[65ch]">
-              Upload a paired narrative PDF report and Excel workbook. Every ratio, variance, and footnote reconciliation is executed in Python and cited to exact cells and pages.
+            <p className="mt-1 text-sm text-ink-secondary max-w-[70ch]">
+              Run a verified filing packet instantly (deterministic checks.py plus Gemini 4 Hydrogen narrative) or upload any custom PDF report and Excel workbook for full Gemini 4 Neon sandboxed verification.
             </p>
           </div>
+        </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+        {samples.length === 0 ? (
+          <p className="py-3 text-sm text-ink-muted">Loading verified filing packets...</p>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-3 pt-1">
+            {primarySamples.map((sample) => (
+              <SampleRow
+                key={sample.sample_id}
+                sample={sample}
+                isRunning={isRunning}
+                activeSampleId={activeSampleId}
+                onRunSample={onRunSample}
+              />
+            ))}
+          </div>
+        )}
+
+        {secondarySamples.length > 0 && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setShowSecondary((v) => !v)}
+              className="transition-surface inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink cursor-pointer"
+            >
+              {showSecondary ? (
+                <ChevronDown className="h-4 w-4" />
+              ) : (
+                <ChevronRight className="h-4 w-4" />
+              )}
+              More demo packets ({secondarySamples.length})
+            </button>
+
+            {showSecondary && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {secondarySamples.map((sample) => (
+                  <SampleRow
+                    key={sample.sample_id}
+                    sample={sample}
+                    isRunning={isRunning}
+                    activeSampleId={activeSampleId}
+                    onRunSample={onRunSample}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-line pt-5 space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-base font-semibold text-ink">Custom filing upload</h2>
+          <span className="text-xs text-ink-muted">
+            Full Gemini 4 Neon planner + sandboxed Python execution
+          </span>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12 lg:items-center">
+          <div className="lg:col-span-5">
             <FileDropZone
               accept=".pdf,application/pdf"
               extension=".pdf"
@@ -190,6 +325,8 @@ export function UploadAndSampleBar({
               icon="pdf"
               onSelect={onSelectPdf}
             />
+          </div>
+          <div className="lg:col-span-5">
             <FileDropZone
               accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               extension=".xlsx"
@@ -201,112 +338,35 @@ export function UploadAndSampleBar({
               onSelect={onSelectXlsx}
             />
           </div>
-
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+          <div className="lg:col-span-2 flex items-center gap-2">
             <button
               type="button"
               disabled={!canRunUpload}
               onClick={onRunUpload}
-              className="transition-surface inline-flex items-center gap-2 rounded-lg bg-ink px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+              className="transition-surface inline-flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer whitespace-nowrap"
             >
               {isRunning && !activeSampleId ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Play className="h-4 w-4" />
               )}
-              Run forensic audit
+              Run audit
             </button>
-
-            {isRunning && (
-              <button
-                type="button"
-                onClick={onCancel}
-                className="transition-surface inline-flex items-center gap-2 rounded-lg border border-line-strong bg-surface px-3.5 py-2.5 text-sm font-medium text-ink-secondary hover:bg-parchment hover:text-ink cursor-pointer"
-              >
-                <Square className="h-3.5 w-3.5 fill-current" />
-                Stop audit
-              </button>
-            )}
           </div>
         </div>
 
-        <div className="lg:col-span-5 lg:border-l lg:border-line lg:pl-8 flex flex-col gap-3">
-          <div className="flex items-baseline justify-between gap-2">
-            <h2 className="text-base font-semibold text-ink">Sample filing packets</h2>
-            <span className="text-sm text-ink-muted">One-click demo</span>
+        {isRunning && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="transition-surface inline-flex items-center gap-2 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-medium text-ink-secondary hover:bg-parchment hover:text-ink cursor-pointer"
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+              Stop audit
+            </button>
           </div>
-
-          <div className="divide-y divide-line border-y border-line">
-            {samples.length === 0 ? (
-              <p className="py-4 text-sm text-ink-muted">Loading built-in filing packets...</p>
-            ) : (
-              samples.map((sample) => {
-                const isThisRunning = isRunning && activeSampleId === sample.sample_id;
-                const isAnomaly = sample.expected_profile === "anomalies";
-                const shortLabel = isAnomaly
-                  ? "Load ApexNova FY26 (Anomalies)"
-                  : "Load Veritas FY26 (Clean)";
-
-                return (
-                  <div key={sample.sample_id} className="py-3.5 flex flex-col gap-2">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-ink">{sample.company_name}</div>
-                        <div className="text-sm text-ink-muted">
-                          {isAnomaly
-                            ? "5 planted verifiable red flags"
-                            : "Clean control case, 5/5 reconciled"}
-                        </div>
-                      </div>
-                      <span
-                        className={`shrink-0 text-sm font-semibold ${
-                          isAnomaly ? "text-flag" : "text-pass"
-                        }`}
-                      >
-                        {isAnomaly ? "Anomalies" : "Clean"}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        disabled={isRunning || !sample.files_ready}
-                        onClick={() => onRunSample(sample.sample_id)}
-                        className="transition-surface inline-flex items-center gap-2 rounded-md border border-line-strong bg-canvas px-3 py-1.5 text-sm font-medium text-ink hover:border-ink hover:bg-parchment disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-                      >
-                        {isThisRunning ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Play className="h-3.5 w-3.5" />
-                        )}
-                        {shortLabel}
-                      </button>
-
-                      <div className="flex items-center gap-3 text-sm">
-                        <a
-                          href={sample.pdf_url}
-                          download={sample.pdf_filename}
-                          className="transition-surface inline-flex items-center gap-1 text-ink-muted hover:text-ink"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          PDF
-                        </a>
-                        <a
-                          href={sample.xlsx_url}
-                          download={sample.xlsx_filename}
-                          className="transition-surface inline-flex items-center gap-1 text-ink-muted hover:text-ink"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          XLSX
-                        </a>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
+        )}
       </div>
     </section>
   );
