@@ -1,17 +1,19 @@
 /**
  * Main workspace orchestrator for AuditTrace AI.
  *
- * Connects the institutional fintech dashboard to `/api/health`, `/api/samples`,
- * live SSE streaming on `/api/audit/stream`, the slide-over Proof Drawer, and
- * stateful multi-turn follow-up queries on `/api/followup`.
+ * Connects the Dark/Light Institutional Forensic Terminal to `/api/health`,
+ * `/api/samples`, live SSE streaming on `/api/audit/stream`, Recharts analytics,
+ * the interactive Excel mini-grid Proof Drawer, and stateful follow-ups.
  */
 
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Calculator, FileSearch, ShieldCheck } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { fetchHealth, fetchSamples, sendFollowUp, streamAudit } from "./api/client";
 import { AgentTracePanel } from "./components/AgentTracePanel";
 import { ExecutiveSummaryStrip } from "./components/ExecutiveSummaryStrip";
 import { FollowUpPanel } from "./components/FollowUpPanel";
+import { ForensicChartsPanel } from "./components/ForensicChartsPanel";
+import { ForensicSpecMatrix } from "./components/ForensicSpecMatrix";
 import { Header } from "./components/Header";
 import { ProofDrawer } from "./components/ProofDrawer";
 import { ScorecardGrid } from "./components/ScorecardGrid";
@@ -26,6 +28,14 @@ import type {
 } from "./types/audit";
 
 export function App() {
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    try {
+      return localStorage.getItem("audittrace-theme") === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
+  });
+
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [samples, setSamples] = useState<SamplePacketInfo[]>([]);
@@ -49,6 +59,20 @@ export function App() {
 
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "light") {
+      root.classList.add("light");
+    } else {
+      root.classList.remove("light");
+    }
+    try {
+      localStorage.setItem("audittrace-theme", theme);
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }, [theme]);
 
   useEffect(() => {
     fetchHealth()
@@ -141,7 +165,12 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <Header health={health} healthError={healthError} />
+      <Header
+        health={health}
+        healthError={healthError}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+      />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 space-y-6">
         <UploadAndSampleBar
@@ -179,44 +208,13 @@ export function App() {
           cached={report?.cached}
         />
 
-        {!report && !isRunning && traceSteps.length === 0 && (
-          <section
-            aria-label="How verification works"
-            className="grid gap-6 border-t border-line pt-6 sm:grid-cols-3"
-          >
-            <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
-                <FileSearch className="h-4 w-4 text-ink-secondary" />
-                Coordinate and page grounding
-              </div>
-              <p className="text-sm leading-relaxed text-ink-muted">
-                Every Excel cell is indexed with its exact formula and evaluated value alongside page-marked PDF footnote disclosures.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
-                <Calculator className="h-4 w-4 text-ink-secondary" />
-                Sandboxed Python math
-              </div>
-              <p className="text-sm leading-relaxed text-ink-muted">
-                Ratios, YoY deltas, DSO spikes, related-party shares, and subtotal cross-footing run deterministically in Python.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
-                <ShieldCheck className="h-4 w-4 text-ink-secondary" />
-                Inspectable proof and follow-ups
-              </div>
-              <p className="text-sm leading-relaxed text-ink-muted">
-                Review executed code, stdout, cell formulas, and verbatim PDF quotes in the Proof Drawer, then ask stateful recalculation questions.
-              </p>
-            </div>
-          </section>
-        )}
+        {!report && !isRunning && traceSteps.length === 0 && <ForensicSpecMatrix />}
 
         {report && (
           <>
             <ExecutiveSummaryStrip report={report} />
+
+            <ForensicChartsPanel report={report} />
 
             <ScorecardGrid
               checks={report.checks}
@@ -238,7 +236,12 @@ export function App() {
         )}
       </main>
 
-      <ProofDrawer check={selectedCheck} onClose={() => setSelectedCheck(null)} />
+      <ProofDrawer
+        check={selectedCheck}
+        sampleId={report?.sample_id ?? null}
+        auditId={report?.audit_id ?? null}
+        onClose={() => setSelectedCheck(null)}
+      />
     </div>
   );
 }

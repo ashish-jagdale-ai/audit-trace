@@ -151,3 +151,24 @@ export interface StreamErrorPayload {
   code: string;
   message: string;
 }
+
+export interface WorkbookSliceCell {
+  cell: string;
+  coordinate: string;
+  display: string;
+  formula: string | null;
+  is_numeric: boolean;
+}
+
+export interface WorkbookSliceRow {
+  row_number: number;
+  cells: WorkbookSliceCell[];
+}
+
+export interface WorkbookSlice {
+  sheet: string;
+  focus_cell: string | null;
+  columns: string[];
+  column_headers: Record<string, string>;
+  rows: WorkbookSliceRow[];
+}

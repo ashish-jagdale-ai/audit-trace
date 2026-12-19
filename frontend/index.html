@@ -3,7 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>AuditTrace AI | Neuro-Symbolic Financial Filing Verification</title>
+    <title>AuditTrace AI | Institutional Forensic Filing Terminal</title>
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem("audittrace-theme") === "light") {
+            document.documentElement.classList.add("light");
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -11,7 +20,7 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-canvas text-ink antialiased selection:bg-slate-900 selection:text-white">
+  <body class="bg-canvas text-ink antialiased selection:bg-cyan-500/30 selection:text-ink">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend import config
 from backend.checks import VERIFIED_PACKETS, run_verified_packet_checks
-from backend.excel_parser import parse_excel_workbook
+from backend.excel_parser import extract_workbook_slice, parse_excel_workbook
 from backend.gemini_agent import (
     run_fast_sample_narrator,
     run_forensic_planner,
@@ -233,6 +233,41 @@ async def download_sample_file(sample_id: str, file_type: str) -> FileResponse:
         else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
     return FileResponse(path=path, media_type=media_type, filename=path.name)
+
+
+@app.get("/api/workbook-slice")
+@log_function_call
+async def get_workbook_slice(
+    sheet: str = Query(..., min_length=1, description="Worksheet name."),
+    cell: Optional[str] = Query(default=None, description="Focus cell A1 reference, e.g. C11."),
+    sample_id: Optional[str] = Query(default=None, description="Built-in packet sample_id."),
+    audit_id: Optional[str] = Query(default=None, description="Custom upload audit_id."),
+    radius: int = Query(default=3, ge=1, le=8, description="Number of surrounding rows."),
+) -> dict:
+    """Return a compact read-only spreadsheet slice around a cited Excel cell."""
+    if sample_id and sample_id.strip():
+        xlsx_path = _safe_resolve_sample_path(sample_id.strip(), "xlsx")
+    elif audit_id and audit_id.strip():
+        safe_id = Path(audit_id.strip()).name
+        upload_dir = (config.UPLOADS_DIR / safe_id).resolve()
+        if upload_dir.parent != config.UPLOADS_DIR.resolve() or not upload_dir.is_dir():
+            raise HTTPException(status_code=404, detail=f"Upload session '{safe_id}' not found.")
+        xlsx_files = sorted(upload_dir.glob("*.xlsx"))
+        if not xlsx_files:
+            raise HTTPException(status_code=404, detail="No .xlsx workbook found for this audit session.")
+        xlsx_path = xlsx_files[0]
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide either `sample_id` or `audit_id` query parameter.",
+        )
+
+    try:
+        return await asyncio.to_thread(
+            extract_workbook_slice, xlsx_path, sheet.strip(), cell.strip() if cell else None, radius
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @app.post("/api/audit/stream")

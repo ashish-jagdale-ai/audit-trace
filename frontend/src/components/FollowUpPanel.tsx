@@ -261,7 +261,7 @@ export function FollowUpPanel({
         <button
           type="submit"
           disabled={isSubmitting || question.trim().length < 2}
-          className="transition-surface inline-flex items-center justify-center gap-2 rounded-lg bg-ink px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 shrink-0 cursor-pointer"
+          className="transition-surface cta-glow inline-flex items-center justify-center gap-2 rounded-lg bg-btn-bg px-4 py-2.5 text-sm font-semibold text-btn-fg hover:bg-btn-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none shrink-0 cursor-pointer"
         >
           {isSubmitting ? (
             <Loader2 className="h-4 w-4 animate-spin" />

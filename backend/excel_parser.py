@@ -690,3 +690,127 @@ def parse_excel_workbook(file_path: Union[str, Path]) -> ParsedWorkbook:
         cross_footing=cross_footing,
         prompt_context="\n".join(prompt_sections),
     )
+
+
+# Lightweight (path, mtime) cache so Proof Drawer Excel mini-grid loads in <5ms
+_SLICE_WORKBOOK_CACHE: Dict[Tuple[str, float], ParsedWorkbook] = {}
+
+
+def _get_cached_workbook(path: Path) -> ParsedWorkbook:
+    """Return a cached ParsedWorkbook keyed by absolute path and mtime."""
+    resolved = path.resolve()
+    key = (str(resolved), resolved.stat().st_mtime)
+    cached = _SLICE_WORKBOOK_CACHE.get(key)
+    if cached is not None:
+        return cached
+    parsed = parse_excel_workbook(resolved)
+    if len(_SLICE_WORKBOOK_CACHE) > 24:
+        _SLICE_WORKBOOK_CACHE.clear()
+    _SLICE_WORKBOOK_CACHE[key] = parsed
+    return parsed
+
+
+@log_function_call
+def extract_workbook_slice(
+    file_path: Union[str, Path],
+    sheet_name: str,
+    focus_cell: Optional[str] = None,
+    radius: int = 3,
+) -> Dict[str, Any]:
+    """Return a compact spreadsheet window around `focus_cell` for the Proof Drawer mini-grid."""
+    path = Path(file_path)
+    wb = _get_cached_workbook(path)
+
+    matched_sheet = next(
+        (s for s in wb.sheet_names if s.lower() == sheet_name.lower()), None
+    )
+    if matched_sheet is None:
+        raise KeyError(f"Worksheet '{sheet_name}' not found in {path.name}.")
+
+    sheet_cells = [rec for rec in wb.cell_index.values() if rec.sheet == matched_sheet]
+    if not sheet_cells:
+        return {
+            "sheet": matched_sheet,
+            "focus_cell": focus_cell,
+            "columns": [],
+            "column_headers": {},
+            "rows": [],
+        }
+
+    max_row = max(rec.row for rec in sheet_cells)
+    max_col = max(rec.col for rec in sheet_cells)
+    by_rc = {(rec.row, rec.col): rec for rec in sheet_cells}
+
+    # Determine header row for column labels
+    header_row = 4
+    for r in range(1, min(max_row, 8) + 1):
+        txt_count = sum(
+            1
+            for c in range(1, max_col + 1)
+            if (rec := by_rc.get((r, c))) and isinstance(rec.value, str) and rec.value.strip()
+        )
+        if txt_count >= 2:
+            header_row = r
+            break
+
+    columns = [get_column_letter(c) for c in range(1, max_col + 1)]
+    column_headers = {
+        get_column_letter(c): (
+            str(by_rc[(header_row, c)].value).strip()
+            if (header_row, c) in by_rc and by_rc[(header_row, c)].value not in (None, "")
+            else get_column_letter(c)
+        )
+        for c in range(1, max_col + 1)
+    }
+
+    focus_row = header_row + 1
+    normalized_focus: Optional[str] = None
+    if focus_cell:
+        m = re.fullmatch(r"\$?([A-Za-z]{1,3})\$?(\d+)", focus_cell.strip())
+        if m:
+            focus_row = int(m.group(2))
+            normalized_focus = f"{m.group(1).upper()}{m.group(2)}"
+
+    start_row = max(header_row + 1, focus_row - radius)
+    end_row = min(max_row, focus_row + radius)
+
+    rows_out: List[Dict[str, Any]] = []
+    for r in range(start_row, end_row + 1):
+        row_cells: List[Dict[str, Any]] = []
+        has_any = False
+        for c in range(1, max_col + 1):
+            col_ltr = get_column_letter(c)
+            rec = by_rc.get((r, c))
+            if rec is None:
+                row_cells.append(
+                    {
+                        "cell": f"{col_ltr}{r}",
+                        "coordinate": f"{matched_sheet}!{col_ltr}{r}",
+                        "display": "",
+                        "formula": None,
+                        "is_numeric": False,
+                    }
+                )
+            else:
+                disp = _format_num(rec.value)
+                if disp or rec.formula:
+                    has_any = True
+                row_cells.append(
+                    {
+                        "cell": rec.cell,
+                        "coordinate": rec.coordinate,
+                        "display": disp,
+                        "formula": rec.formula,
+                        "is_numeric": _is_number(rec.value),
+                    }
+                )
+        if has_any or r == focus_row:
+            rows_out.append({"row_number": r, "cells": row_cells})
+
+    return {
+        "sheet": matched_sheet,
+        "focus_cell": normalized_focus,
+        "columns": columns,
+        "column_headers": column_headers,
+        "rows": rows_out,
+    }

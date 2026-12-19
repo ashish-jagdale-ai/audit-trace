@@ -1,10 +1,10 @@
 /**
- * Dual filing upload zones and verified sample packet launcher.
+ * Verified ticker-style filing packet launcher and custom dual-file uploader.
  *
- * Surfaces the 3 primary verified packets prominently (`Infosys 9M FY26`,
- * `Reliance H1 FY27`, `Sample (Planted ₹250 Cr Error)`) as first-class 1-click
- * demo buttons while keeping extra packets (`ApexNova FY26`, `Veritas FY26`)
- * cleanly accessible under a collapsible "More demo packets" toggle.
+ * Displays the 3 primary verified packets (`Infosys 9M FY26`, `Reliance H1 FY27`,
+ * `Sample — Planted ₹250 Cr Error`) as institutional ticker cards with exchange
+ * tags, verdict previews, 1-click Run Audit buttons, and PDF/XLSX download links.
+ * Keeps `ApexNova FY26` & `Veritas FY26` tucked under `More demo packets (2)`.
  */
 
 import { useRef, useState } from "react";
@@ -35,16 +35,33 @@ interface UploadAndSampleBarProps {
   onCancel: () => void;
 }
 
-interface DropZoneProps {
-  accept: string;
-  extension: ".pdf" | ".xlsx";
-  title: string;
-  helper: string;
-  file: File | null;
-  disabled: boolean;
-  icon: "pdf" | "xlsx";
-  onSelect: (file: File | null) => void;
-}
+const PACKET_META: Record<string, { ticker: string; tag: string; accent: string }> = {
+  infosys_9m_fy26: {
+    ticker: "INFY · 9M FY26",
+    tag: "NSE/BSE · Ind AS",
+    accent: "text-pass border-pass-border bg-pass-bg",
+  },
+  reliance_h1_fy27: {
+    ticker: "RELIANCE · H1 FY27",
+    tag: "Quarterly Stress",
+    accent: "text-missing border-missing-border bg-missing-bg",
+  },
+  sample_planted_error: {
+    ticker: "DEMO · FY26",
+    tag: "Planted Anomaly",
+    accent: "text-flag border-flag-border bg-flag-bg",
+  },
+  apexnova_fy26: {
+    ticker: "APEXNOVA · FY26",
+    tag: "Multi-Flag Demo",
+    accent: "text-flag border-flag-border bg-flag-bg",
+  },
+  veritas_fy26: {
+    ticker: "VERITAS · FY26",
+    tag: "Clean Control",
+    accent: "text-pass border-pass-border bg-pass-bg",
+  },
+};
 
 function FileDropZone({
   accept,
@@ -55,7 +72,16 @@ function FileDropZone({
   disabled,
   icon,
   onSelect,
-}: DropZoneProps) {
+}: {
+  accept: string;
+  extension: ".pdf" | ".xlsx";
+  title: string;
+  helper: string;
+  file: File | null;
+  disabled: boolean;
+  icon: "pdf" | "xlsx";
+  onSelect: (file: File | null) => void;
+}) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -91,17 +117,17 @@ function FileDropZone({
         }}
         className={`transition-surface group flex w-full items-center gap-3.5 rounded-lg border px-4 py-3 text-left ${
           isDragging
-            ? "border-ink bg-parchment"
+            ? "border-cyan-accent bg-cyan-bg"
             : file
-              ? "border-ink/40 bg-parchment/70"
-              : "border-dashed border-line-strong bg-canvas hover:border-ink/60 hover:bg-parchment/50"
+              ? "border-pass-border bg-pass-bg/60"
+              : "border-dashed border-line-strong bg-canvas/70 hover:border-cyan-border hover:bg-parchment/60"
         } ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
       >
         <div
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border ${
             file
-              ? "border-ink bg-ink text-white"
-              : "border-line bg-surface text-ink-secondary group-hover:text-ink"
+              ? "border-pass-border bg-pass-bg text-pass"
+              : "border-line-strong bg-surface text-ink-secondary group-hover:text-cyan-accent"
           }`}
         >
           {file ? <IconComponent className="h-4.5 w-4.5" /> : <Upload className="h-4 w-4" />}
@@ -111,7 +137,7 @@ function FileDropZone({
             {file ? file.name : title}
           </div>
           <div className="truncate text-xs text-ink-muted">
-            {file ? `${(file.size / 1024).toFixed(1)} KB ready` : helper}
+            {file ? `${(file.size / 1024).toFixed(1)} KB staged for audit` : helper}
           </div>
         </div>
         {file && !disabled && (
@@ -152,7 +178,7 @@ function FileDropZone({
   );
 }
 
-function SampleRow({
+function TickerPacketCard({
   sample,
   isRunning,
   activeSampleId,
@@ -164,46 +190,60 @@ function SampleRow({
   onRunSample: (sampleId: string) => void;
 }) {
   const isThisRunning = isRunning && activeSampleId === sample.sample_id;
-  const profileTone =
+  const meta = PACKET_META[sample.sample_id] ?? {
+    ticker: sample.sample_id.toUpperCase(),
+    tag: sample.fiscal_period,
+    accent: "text-missing border-missing-border bg-missing-bg",
+  };
+  const stripeClass =
     sample.expected_profile === "clean"
-      ? "text-pass"
+      ? "bg-pass"
       : sample.expected_profile === "stress"
-        ? "text-missing"
-        : "text-flag";
+        ? "bg-missing"
+        : "bg-flag";
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-lg border border-line bg-canvas/70 p-4">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="text-sm font-bold text-ink leading-snug">{sample.title}</div>
-          <div className="text-xs text-ink-muted mt-0.5">{sample.subtitle}</div>
-        </div>
+    <div className="transition-surface relative flex flex-col gap-3 overflow-hidden rounded-xl border border-line bg-surface-elevated p-4 hover:border-line-strong">
+      <div className={`absolute inset-x-0 top-0 h-0.5 ${stripeClass}`} />
+
+      <div className="flex items-start justify-between gap-2 pt-0.5">
+        <span className="font-mono text-xs font-semibold text-cyan-accent tracking-tight">
+          {meta.ticker}
+        </span>
+        <span className={`shrink-0 rounded border px-2 py-0.5 text-xs font-medium ${meta.accent}`}>
+          {meta.tag}
+        </span>
       </div>
 
-      <div className={`font-mono text-xs font-semibold tabular-nums ${profileTone}`}>
-        {sample.badge_summary}
+      <div>
+        <div className="text-sm font-bold text-ink leading-snug">{sample.title}</div>
+        <div className="mt-0.5 text-xs text-ink-muted">{sample.subtitle}</div>
       </div>
 
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
+      <div className="font-mono text-xs font-semibold text-ink-secondary tabular-nums border-t border-line pt-2.5">
+        Expected: {sample.badge_summary}
+      </div>
+
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-0.5">
         <button
           type="button"
           disabled={isRunning || !sample.files_ready}
           onClick={() => onRunSample(sample.sample_id)}
-          className="transition-surface inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-semibold text-ink hover:border-ink hover:bg-parchment disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          className="transition-surface inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-parchment px-3 py-1.5 text-sm font-semibold text-ink hover:border-cyan-border hover:text-cyan-accent disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
         >
           {isThisRunning ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-accent" />
           ) : (
             <Play className="h-3.5 w-3.5" />
           )}
-          Run packet
+          Run Audit
         </button>
 
-        <div className="flex items-center gap-2.5 text-xs">
+        <div className="flex items-center gap-2.5 font-mono text-xs">
           <a
             href={sample.pdf_url}
             download={sample.pdf_filename}
-            className="transition-surface inline-flex items-center gap-1 text-ink-muted hover:text-ink"
+            className="transition-surface inline-flex items-center gap-1 text-ink-muted hover:text-cyan-accent"
           >
             <Download className="h-3 w-3" />
             PDF
@@ -211,7 +251,7 @@ function SampleRow({
           <a
             href={sample.xlsx_url}
             download={sample.xlsx_filename}
-            className="transition-surface inline-flex items-center gap-1 text-ink-muted hover:text-ink"
+            className="transition-surface inline-flex items-center gap-1 text-ink-muted hover:text-cyan-accent"
           >
             <Download className="h-3 w-3" />
             XLSX
@@ -242,27 +282,25 @@ export function UploadAndSampleBar({
 
   return (
     <section
-      aria-label="Verified demo packets and custom filing upload"
+      aria-label="Verified filing packets and custom upload terminal"
       className="rounded-xl border border-line bg-surface p-5 sm:p-6 space-y-6"
     >
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-ink">
-              Verify corporate filings with deterministic Python
-            </h1>
-            <p className="mt-1 text-sm text-ink-secondary max-w-[70ch]">
-              Run a verified filing packet instantly (deterministic checks.py plus Gemini 4 Hydrogen narrative) or upload any custom PDF report and Excel workbook for full Gemini 4 Neon sandboxed verification.
-            </p>
-          </div>
+      <div className="flex flex-col gap-3.5">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+            Neuro-symbolic forensic filing verification
+          </h1>
+          <p className="mt-1.5 text-sm text-ink-secondary max-w-[74ch]">
+            AI plans and maps disclosures; deterministic Python computes every ratio, variance, and cell cross-foot. Launch a verified packet below or upload any paired PDF and Excel workbook.
+          </p>
         </div>
 
         {samples.length === 0 ? (
           <p className="py-3 text-sm text-ink-muted">Loading verified filing packets...</p>
         ) : (
-          <div className="grid gap-3 md:grid-cols-3 pt-1">
+          <div className="grid gap-3.5 md:grid-cols-3 pt-1">
             {primarySamples.map((sample) => (
-              <SampleRow
+              <TickerPacketCard
                 key={sample.sample_id}
                 sample={sample}
                 isRunning={isRunning}
@@ -274,7 +312,7 @@ export function UploadAndSampleBar({
         )}
 
         {secondarySamples.length > 0 && (
-          <div className="pt-1">
+          <div className="pt-0.5">
             <button
               type="button"
               onClick={() => setShowSecondary((v) => !v)}
@@ -289,9 +327,9 @@ export function UploadAndSampleBar({
             </button>
 
             {showSecondary && (
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="mt-3 grid gap-3.5 sm:grid-cols-2">
                 {secondarySamples.map((sample) => (
-                  <SampleRow
+                  <TickerPacketCard
                     key={sample.sample_id}
                     sample={sample}
                     isRunning={isRunning}
@@ -308,13 +346,13 @@ export function UploadAndSampleBar({
       <div className="border-t border-line pt-5 space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-semibold text-ink">Custom filing upload</h2>
-          <span className="text-xs text-ink-muted">
-            Full Gemini 4 Neon planner + sandboxed Python execution
+          <span className="font-mono text-xs text-cyan-accent">
+            Gemini 4 Neon Planner + Sandboxed Python
           </span>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12 lg:items-center">
-          <div className="lg:col-span-5">
+          <div className="lg:col-span-4">
             <FileDropZone
               accept=".pdf,application/pdf"
               extension=".pdf"
@@ -326,7 +364,7 @@ export function UploadAndSampleBar({
               onSelect={onSelectPdf}
             />
           </div>
-          <div className="lg:col-span-5">
+          <div className="lg:col-span-4">
             <FileDropZone
               accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               extension=".xlsx"
@@ -338,29 +376,29 @@ export function UploadAndSampleBar({
               onSelect={onSelectXlsx}
             />
           </div>
-          <div className="lg:col-span-2 flex items-center gap-2">
+          <div className="lg:col-span-4 flex items-center gap-2">
             <button
               type="button"
               disabled={!canRunUpload}
               onClick={onRunUpload}
-              className="transition-surface inline-flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer whitespace-nowrap"
+              className="transition-surface cta-glow inline-flex w-full items-center justify-center gap-2 rounded-lg bg-btn-bg px-4 py-3 text-sm font-semibold text-btn-fg hover:bg-btn-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none cursor-pointer whitespace-nowrap"
             >
               {isRunning && !activeSampleId ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Play className="h-4 w-4" />
               )}
-              Run audit
+              Run Live Forensic Audit
             </button>
           </div>
         </div>
 
         {isRunning && (
-          <div className="flex justify-end">
+          <div className="flex justify-end no-print">
             <button
               type="button"
               onClick={onCancel}
-              className="transition-surface inline-flex items-center gap-2 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-medium text-ink-secondary hover:bg-parchment hover:text-ink cursor-pointer"
+              className="transition-surface inline-flex items-center gap-2 rounded-md border border-line-strong bg-parchment px-3 py-1.5 text-sm font-medium text-ink-secondary hover:text-ink cursor-pointer"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
               Stop audit

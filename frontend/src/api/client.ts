@@ -13,6 +13,7 @@ import type {
   HealthStatus,
   SamplePacketInfo,
   StreamErrorPayload,
+  WorkbookSlice,
 } from "../types/audit";
 
 async function parseJsonError(response: Response): Promise<string> {
@@ -162,4 +163,24 @@ export async function sendFollowUp(
     throw new Error(await parseJsonError(response));
   }
   return (await response.json()) as FollowUpResponse;
+}
+
+export async function fetchWorkbookSlice(params: {
+  sheet: string;
+  cell?: string;
+  sampleId?: string | null;
+  auditId?: string | null;
+  radius?: number;
+}): Promise<WorkbookSlice> {
+  const qs = new URLSearchParams({ sheet: params.sheet });
+  if (params.cell) qs.set("cell", params.cell);
+  if (params.sampleId) qs.set("sample_id", params.sampleId);
+  else if (params.auditId) qs.set("audit_id", params.auditId);
+  if (params.radius) qs.set("radius", String(params.radius));
+
+  const response = await fetch(`/api/workbook-slice?${qs.toString()}`);
+  if (!response.ok) {
+    throw new Error(await parseJsonError(response));
+  }
+  return (await response.json()) as WorkbookSlice;
 }

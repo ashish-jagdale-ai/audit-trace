@@ -1,38 +1,126 @@
 /**
- * AuditTrace AI design tokens and base institutional fintech styling.
+ * AuditTrace AI design tokens — Dark Institutional Forensic Terminal (default)
+ * with seamless Light Archival Mode toggle (`:root.light`).
  *
- * Uses a warm off-white paper canvas (`#FAF9F6`), deep slate ink (`#0F172A`),
- * semantic forensic verdict accents (Pass emerald, Watch amber, Red Flag crimson),
- * and a strict 2-font pairing: Plus Jakarta Sans + JetBrains Mono.
+ * Preserves Unicode-complete Rupee (₹ / U+20B9) fallbacks in both Plus Jakarta Sans
+ * and JetBrains Mono, explicit CSS transitions, reduced-motion support, and clean
+ * print styling.
  */
 @import "tailwindcss";
 
+:root {
+  color-scheme: dark;
+  --at-canvas: #080C14;
+  --at-grid-line: rgba(148, 163, 184, 0.045);
+  --at-surface: #0F172A;
+  --at-surface-elevated: #131C2E;
+  --at-parchment: #162033;
+  --at-line: #1E293B;
+  --at-line-strong: #334155;
+
+  --at-ink: #F8FAFC;
+  --at-ink-secondary: #CBD5E1;
+  --at-ink-muted: #94A3B8;
+
+  --at-cyan: #38BDF8;
+  --at-cyan-bg: rgba(56, 189, 248, 0.12);
+  --at-cyan-border: rgba(56, 189, 248, 0.35);
+
+  --at-pass: #10B981;
+  --at-pass-bg: rgba(16, 185, 129, 0.12);
+  --at-pass-border: rgba(16, 185, 129, 0.38);
+
+  --at-watch: #F59E0B;
+  --at-watch-bg: rgba(245, 158, 11, 0.13);
+  --at-watch-border: rgba(245, 158, 11, 0.42);
+
+  --at-flag: #EF4444;
+  --at-flag-bg: rgba(239, 68, 68, 0.14);
+  --at-flag-border: rgba(239, 68, 68, 0.45);
+
+  --at-missing: #94A3B8;
+  --at-missing-bg: rgba(148, 163, 184, 0.12);
+  --at-missing-border: rgba(148, 163, 184, 0.34);
+
+  --at-btn-bg: #F8FAFC;
+  --at-btn-fg: #080C14;
+  --at-btn-hover: #E2E8F0;
+}
+
+:root.light {
+  color-scheme: light;
+  --at-canvas: #FAF9F6;
+  --at-grid-line: rgba(15, 23, 42, 0.03);
+  --at-surface: #FFFFFF;
+  --at-surface-elevated: #FFFFFF;
+  --at-parchment: #F3F1EB;
+  --at-line: #E2E8F0;
+  --at-line-strong: #CBD5E1;
+
+  --at-ink: #0F172A;
+  --at-ink-secondary: #334155;
+  --at-ink-muted: #475569;
+
+  --at-cyan: #0284C7;
+  --at-cyan-bg: #E0F2FE;
+  --at-cyan-border: #7DD3FC;
+
+  --at-pass: #047857;
+  --at-pass-bg: #ECFDF5;
+  --at-pass-border: #A7F3D0;
+
+  --at-watch: #B45309;
+  --at-watch-bg: #FFFBEB;
+  --at-watch-border: #FDE68A;
+
+  --at-flag: #B91C1C;
+  --at-flag-bg: #FEF2F2;
+  --at-flag-border: #FECACA;
+
+  --at-missing: #475569;
+  --at-missing-bg: #F1F5F9;
+  --at-missing-border: #CBD5E1;
+
+  --at-btn-bg: #0F172A;
+  --at-btn-fg: #FFFFFF;
+  --at-btn-hover: #1E293B;
+}
+
 @theme {
-  --color-canvas: #FAF9F6;
-  --color-surface: #FFFFFF;
-  --color-parchment: #F4F2EC;
-  --color-line: #E2E8F0;
-  --color-line-strong: #CBD5E1;
+  --color-canvas: var(--at-canvas);
+  --color-surface: var(--at-surface);
+  --color-surface-elevated: var(--at-surface-elevated);
+  --color-parchment: var(--at-parchment);
+  --color-line: var(--at-line);
+  --color-line-strong: var(--at-line-strong);
 
-  --color-ink: #0F172A;
-  --color-ink-secondary: #334155;
-  --color-ink-muted: #475569;
+  --color-ink: var(--at-ink);
+  --color-ink-secondary: var(--at-ink-secondary);
+  --color-ink-muted: var(--at-ink-muted);
 
-  --color-pass: #047857;
-  --color-pass-bg: #ECFDF5;
-  --color-pass-border: #A7F3D0;
+  --color-cyan-accent: var(--at-cyan);
+  --color-cyan-bg: var(--at-cyan-bg);
+  --color-cyan-border: var(--at-cyan-border);
 
-  --color-watch: #B45309;
-  --color-watch-bg: #FFFBEB;
-  --color-watch-border: #FDE68A;
+  --color-pass: var(--at-pass);
+  --color-pass-bg: var(--at-pass-bg);
+  --color-pass-border: var(--at-pass-border);
 
-  --color-flag: #B91C1C;
-  --color-flag-bg: #FEF2F2;
-  --color-flag-border: #FECACA;
+  --color-watch: var(--at-watch);
+  --color-watch-bg: var(--at-watch-bg);
+  --color-watch-border: var(--at-watch-border);
 
-  --color-missing: #475569;
-  --color-missing-bg: #F1F5F9;
-  --color-missing-border: #CBD5E1;
+  --color-flag: var(--at-flag);
+  --color-flag-bg: var(--at-flag-bg);
+  --color-flag-border: var(--at-flag-border);
+
+  --color-missing: var(--at-missing);
+  --color-missing-bg: var(--at-missing-bg);
+  --color-missing-border: var(--at-missing-border);
+
+  --color-btn-bg: var(--at-btn-bg);
+  --color-btn-fg: var(--at-btn-fg);
+  --color-btn-hover: var(--at-btn-hover);
 
   --font-sans: "Plus Jakarta Sans", "Noto Sans", "Segoe UI", Arial, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "DejaVu Sans Mono", "Segoe UI", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -41,15 +129,19 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: var(--color-canvas);
-    color: var(--color-ink);
+    background-color: var(--at-canvas);
+    color: var(--at-ink);
   }
 
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: var(--color-canvas);
-    color: var(--color-ink);
+    background-color: var(--at-canvas);
+    background-image:
+      linear-gradient(to right, var(--at-grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--at-grid-line) 1px, transparent 1px);
+    background-size: 32px 32px;
+    color: var(--at-ink);
   }
 
   code,
@@ -71,27 +163,47 @@
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.cta-glow {
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35), 0 4px 18px rgba(56, 189, 248, 0.16);
+}
+
+.cta-glow:hover:not(:disabled) {
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.55), 0 6px 24px rgba(56, 189, 248, 0.25);
+}
+
 .code-scroll::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 .code-scroll::-webkit-scrollbar-track {
-  background: #0F172A;
+  background: #060A12;
 }
 
 .code-scroll::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #1E293B;
   border-radius: 4px;
 }
 
 .code-scroll::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #334155;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .transition-surface,
   .drawer-panel {
     transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  body {
+    background: #FFFFFF !important;
+    background-image: none !important;
+    color: #0F172A !important;
+  }
+  header,
+  .no-print {
+    display: none !important;
   }
 }

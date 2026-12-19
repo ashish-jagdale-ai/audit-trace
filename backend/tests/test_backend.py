@@ -430,3 +430,35 @@ def test_strip_markdown_artifacts() -> None:
         assert forbidden not in clean
     assert "Debt-to-Equity moved to 0.358x." in clean
     assert "Clean conclusion." in clean
+
+
+def test_workbook_slice_endpoint() -> None:
+    """Read-only /api/workbook-slice must return exact formula/value context around cited cells."""
+    client = TestClient(app)
+
+    r_apex = client.get(
+        "/api/workbook-slice",
+        params={"sample_id": "apexnova_fy26", "sheet": "Schedules", "cell": "C11", "radius": 2},
+    )
+    assert r_apex.status_code == 200
+    data = r_apex.json()
+    assert data["sheet"] == "Schedules"
+    assert data["focus_cell"] == "C11"
+    flat_cells = {c["coordinate"]: c for row in data["rows"] for c in row["cells"]}
+    assert "Schedules!C11" in flat_cells
+    assert flat_cells["Schedules!C11"]["formula"] == "=SUM(C5:C9)"
+    assert flat_cells["Schedules!C11"]["display"] == "610"
+
+    r_err = client.get(
+        "/api/workbook-slice",
+        params={"sample_id": "sample_planted_error", "sheet": "BalanceSheet", "cell": "C13"},
+    )
+    assert r_err.status_code == 200
+    err_cells = {c["coordinate"]: c for row in r_err.json()["rows"] for c in row["cells"]}
+    assert err_cells["BalanceSheet!C13"]["display"] == "15,250"
+
+    r_missing = client.get(
+        "/api/workbook-slice",
+        params={"sample_id": "apexnova_fy26", "sheet": "NoSuchSheet", "cell": "C11"},
+    )
+    assert r_missing.status_code == 404
