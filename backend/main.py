@@ -28,7 +28,7 @@ from typing import AsyncGenerator, Dict, List, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend import config
@@ -53,10 +53,27 @@ from backend.schemas import (
 
 config.ensure_runtime_dirs()
 
+class UTF8JSONResponse(JSONResponse):
+    """JSON response enforcing literal UTF-8 characters (e.g. `₹` via ensure_ascii=False)."""
+
+    media_type = "application/json; charset=utf-8"
+
+    def render(self, content: object) -> bytes:
+        return json.dumps(
+            content,
+            ensure_ascii=False,
+            allow_nan=False,
+            indent=None,
+            separators=(",", ":"),
+            default=str,
+        ).encode("utf-8")
+
+
 app = FastAPI(
     title="AuditTrace AI API",
     description="Neuro-Symbolic Financial Filing Verification Agent powered by Gemini 4 Interactions API.",
-    version="1.1.0",
+    version="1.2.0",
+    default_response_class=UTF8JSONResponse,
 )
 
 app.add_middleware(
@@ -589,7 +606,7 @@ async def stream_audit(
 
     return StreamingResponse(
         event_generator(),
-        media_type="text/event-stream",
+        media_type="text/event-stream; charset=utf-8",
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",

@@ -9,6 +9,7 @@ and FastAPI REST/SSE endpoint contracts.
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 from typing import Any, List
 
@@ -21,11 +22,12 @@ from backend.excel_parser import parse_excel_workbook
 from backend.gemini_agent import (
     _create_interaction_with_retry,
     _parse_followup_citations,
+    _strip_markdown_artifacts,
     extract_interaction_artifacts,
 )
 from backend.logger import sanitize_for_logging
 from backend.main import app
-from backend.pdf_parser import parse_pdf_report
+from backend.pdf_parser import normalize_currency_text, parse_pdf_report
 from backend.schemas import AuditReportPayload
 from backend.scripts.generate_samples import generate_all_samples
 
@@ -362,3 +364,69 @@ def test_verified_packet_sample_planted_error() -> None:
     assert wb.cell_index["BalanceSheet!C13"].value - (
         wb.cell_index["BalanceSheet!C8"].value + wb.cell_index["BalanceSheet!C12"].value
     ) == pytest.approx(250.0)
+
+
+def test_rupee_utf8_encoding_end_to_end() -> None:
+    """₹ (U+20B9) must survive PDF generation -> extraction -> API UTF-8 JSON with zero n-artifacts."""
+    # Verify normal words remain untouched by artifact repair while legacy artifacts normalize
+    assert normalize_currency_text("Reported in 2026 on 31 March, Note 14: n250.8 and n 185 Crore") == (
+        "Reported in 2026 on 31 March, Note 14: ₹250.8 and ₹ 185 Crore"
+    )
+    assert normalize_currency_text("Value `340,000 Cr") == "Value ₹340,000 Cr"
+
+    for sid in config.SAMPLE_PACKETS:
+        pdf_path = config.get_packet_dir(sid) / config.SAMPLE_PACKETS[sid]["pdf_filename"]
+        parsed = parse_pdf_report(pdf_path)
+        full_text = "\n".join(pg.text for pg in parsed.pages)
+        assert "₹" in full_text, f"Missing literal Rupee symbol in {sid}"
+        assert re.findall(r"(?:^|[\s(\[])n\d[\d,]*", full_text) == [], f"Found garbled n<digit> in {sid}"
+        assert re.findall(r"(?:^|[\s(\[])n\s+(?:Crore|Cr\b)", full_text) == [], f"Found garbled n Crore in {sid}"
+
+    # Verify API returns explicit charset=utf-8 and literal UTF-8 ₹ bytes (not \\u20b9)
+    client = TestClient(app)
+    res = client.get("/api/samples")
+    assert res.status_code == 200
+    assert "charset=utf-8" in res.headers["content-type"].lower()
+    assert b"\xe2\x82\xb9" in res.content
+    assert b"\\u20b9" not in res.content
+
+
+def test_deterministic_two_run_apexnova_numbers_identical() -> None:
+    """Two runs of apexnova_fy26 must produce 100% identical numbers and unrounded DSO precision."""
+    run1 = run_verified_packet_checks("apexnova_fy26")
+    run2 = run_verified_packet_checks("apexnova_fy26")
+
+    assert run1.executive_summary.model_dump() == run2.executive_summary.model_dump()
+    for c1, c2 in zip(run1.checks, run2.checks):
+        assert c1.status == c2.status
+        assert c1.headline_metric == c2.headline_metric
+        assert [m.model_dump() for m in c1.key_metrics] == [m.model_dump() for m in c2.key_metrics]
+        assert c1.proof.python_stdout == c2.proof.python_stdout
+
+    # Verify unrounded DSO delta precision for ApexNova FY26 (365-day basis)
+    rec_check = next(c for c in run1.checks if c.check_id == "receivables_divergence")
+    expected_curr = (632.0 / 2394.0) * 365.0
+    expected_prev = (400.0 / 2100.0) * 365.0
+    expected_delta = expected_curr - expected_prev
+    assert f"{expected_curr:.2f} d ({expected_delta:+.2f} d)" in rec_check.summary or (
+        f"{expected_curr:.2f} d ({expected_delta:+.2f} d)"
+        == next(m.value for m in rec_check.key_metrics if "DSO" in m.label)
+    )
+
+
+def test_strip_markdown_artifacts() -> None:
+    """Scrubber must eliminate bold, pipe tables, headings, backticks, and code fences."""
+    dirty = (
+        "### Heading\n"
+        "**Debt-to-Equity** moved to `0.358x`.\n"
+        "| Metric | Value |\n"
+        "| --- | --- |\n"
+        "| D/E | 0.358x |\n"
+        "```python\nprint(1)\n```\n"
+        "Clean conclusion."
+    )
+    clean = _strip_markdown_artifacts(dirty)
+    for forbidden in ("**", "__", "|", "```", "`", "###"):
+        assert forbidden not in clean
+    assert "Debt-to-Equity moved to 0.358x." in clean
+    assert "Clean conclusion." in clean

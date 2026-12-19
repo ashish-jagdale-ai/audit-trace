@@ -9,6 +9,7 @@ Contingent Liabilities, and Working Capital / Cash Flow commentary).
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Pattern, Tuple, Union
@@ -61,6 +62,27 @@ _NOTE_HEADING_RE = re.compile(
     flags=re.IGNORECASE,
 )
 
+# Legacy Rupee glyph artifacts emitted by non-Unicode PDF fonts (e.g. ReportLab Helvetica)
+_RUPEE_ARTIFACT_NUM_RE = re.compile(r"(?:(?<=^)|(?<=[\s(\[\"'–—\-]))n(?=\d[\d,]*(?:\.\d+)?\b)")
+_RUPEE_ARTIFACT_UNIT_RE = re.compile(
+    r"(?:(?<=^)|(?<=[\s(\[\"'–—\-]))n(?=\s+(?:\d[\d,]*(?:\.\d+)?\s+)?(?:Crore|Cr\.?|Lakh|Lakhs)\b)"
+)
+_BACKTICK_RUPEE_NUM_RE = re.compile(r"(?:(?<=^)|(?<=[\s(\[\"'–—\-]))`(?=\d[\d,]*(?:\.\d+)?\b)")
+
+
+def normalize_currency_text(text: str) -> str:
+    """Normalize extracted PDF text as UTF-8 NFC and repair legacy Rupee artifacts.
+
+    Replaces garbled `'n'` / ``'`'`` glyphs appearing directly before numeric
+    currency amounts or `'Crore'/'Cr'/'Lakh'` units with `'₹'` (U+20B9) without
+    altering regular English words (e.g. `'in 2026'`, `'Note 14'`, `'on 31 March'`).
+    """
+    normalized = unicodedata.normalize("NFC", text)
+    normalized = _RUPEE_ARTIFACT_NUM_RE.sub("₹", normalized)
+    normalized = _RUPEE_ARTIFACT_UNIT_RE.sub("₹", normalized)
+    normalized = _BACKTICK_RUPEE_NUM_RE.sub("₹", normalized)
+    return normalized
+
 
 @dataclass
 class PdfPage:
@@ -93,23 +115,23 @@ class ParsedPdf:
 
 
 def _extract_pages_pdfplumber(path: Path) -> List[PdfPage]:
-    """Extract per-page text using pdfplumber (preserves table-like line breaks)."""
+    """Extract per-page UTF-8 text using pdfplumber (preserves table-like line breaks)."""
     pages: List[PdfPage] = []
     with pdfplumber.open(path) as pdf:
         for idx, page in enumerate(pdf.pages, start=1):
             raw_text = page.extract_text(layout=False) or ""
-            cleaned = re.sub(r"[ \t]+\n", "\n", raw_text).strip()
+            cleaned = normalize_currency_text(re.sub(r"[ \t]+\n", "\n", raw_text).strip())
             pages.append(PdfPage(page_number=idx, text=cleaned))
     return pages
 
 
 def _extract_pages_pypdf(path: Path) -> List[PdfPage]:
-    """Fallback per-page text extractor using pypdf."""
+    """Fallback per-page UTF-8 text extractor using pypdf."""
     reader = PdfReader(str(path))
     pages: List[PdfPage] = []
     for idx, page in enumerate(reader.pages, start=1):
         raw_text = page.extract_text() or ""
-        cleaned = re.sub(r"[ \t]+\n", "\n", raw_text).strip()
+        cleaned = normalize_currency_text(re.sub(r"[ \t]+\n", "\n", raw_text).strip())
         pages.append(PdfPage(page_number=idx, text=cleaned))
     return pages
 

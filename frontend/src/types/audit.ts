@@ -100,13 +100,16 @@ export interface FollowUpResponse {
   interaction_id: string;
   previous_interaction_id: string;
   question: string;
-  answer: string;
   model: string;
+  headline_metric: string;
+  answer_summary: string;
+  table_columns: string[];
+  table_rows: string[][];
   python_code: string;
   python_stdout: string;
   thought_summary: string;
-  excel_citations: ExcelCitation[];
-  pdf_citations: PdfCitation[];
+  excel_citations: string[];
+  pdf_citations: string[];
   generated_at: string;
 }
 

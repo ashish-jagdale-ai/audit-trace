@@ -38,6 +38,7 @@ from backend.pdf_parser import ParsedPdf
 from backend.schemas import (
     AuditReportPayload,
     ExcelCitation,
+    FollowUpFormattedPayload,
     FollowUpResponse,
     PdfCitation,
     SampleNarrativePayload,
@@ -467,11 +468,10 @@ def run_forensic_planner(workbook: ParsedWorkbook, pdf: ParsedPdf) -> Stage1Resu
     )
 
 
-_FAST_NARRATOR_SYSTEM_INSTRUCTION = """You are AuditTrace AI's institutional financial narrative writer.
-All financial metrics, ratios, verdicts, Python code/stdout, and citations were ALREADY computed deterministically in Python (`backend/checks.py`) and are LOCKED.
-- Write concise, institutional-grade analyst prose referencing the exact locked figures.
-- NEVER change, round differently, invent, or recalculate any number or verdict.
-- If a check has status `needs_source`, explain honestly that the required disclosure is absent from the filing (never imply it is 0 or Pass).
+_FAST_NARRATOR_SYSTEM_INSTRUCTION = """You are AuditTrace AI's qualitative financial commentary writer.
+ALL numbers, ratios, verdicts, counts, Python code/stdout, and citations were ALREADY computed deterministically in Python (`backend/checks.py`) and are LOCKED.
+- Write concise, qualitative institutional commentary ONLY — do NOT invent, re-count, round differently, or alter ANY figure.
+- If a check has status `needs_source`, clearly state that the required footnote or schedule is absent from this interim filing (never imply 0 or Pass).
 - Output ONLY valid JSON matching the requested schema."""
 
 
@@ -480,19 +480,19 @@ def run_fast_sample_narrator(
     sample_id: str,
     locked_payload: AuditReportPayload,
 ) -> Tuple[AuditReportPayload, str, str]:
-    """Fast (<15s) narrative-only Gemini 4 Hydrogen call for built-in verified packets.
+    """Fast (<15s) qualitative commentary call for built-in verified packets.
 
-    Preserves every deterministically computed number, verdict, metric, Python
-    code/stdout block, and citation untouched while storing the full filing
-    context (`store=True`) so Stage 3 `/api/followup` can execute fresh Python
-    math via `previous_interaction_id`.
+    Strictly preserves ALL deterministic Python numbers, templated ExecutiveSummary
+    headline/key_risks/counts, Python code/stdout, and citations untouched so two
+    runs of the same packet produce 100% identical numeric outputs. Stores the
+    session (`store=True`) so `/api/followup` executes fresh live Python.
     """
     client = _get_genai_client()
     context_summary = build_followup_context_summary(sample_id, locked_payload)
 
     prompt = (
-        "Write crisp analyst summaries for the deterministically verified filing below. "
-        "Keep every number, verdict, and citation faithful to the locked Python output.\n\n"
+        "Write concise qualitative analyst notes (no new numbers, no re-counting) for "
+        "each of the five deterministically verified checks below.\n\n"
         f"{context_summary}\n"
     )
 
@@ -518,8 +518,9 @@ def run_fast_sample_narrator(
 
     narrative = SampleNarrativePayload.model_validate_json(raw_json)
 
-    # Merge ONLY prose narrative fields onto a copy of the locked deterministic payload
-    summary_by_check = {
+    # Lock ExecutiveSummary headline, key_risks, and ALL 4 counts strictly to checks.py templates.
+    # Append ONLY qualitative check notes after the deterministic numeric summary sentence.
+    qual_by_check = {
         "cash_conversion": narrative.cash_conversion_summary,
         "receivables_divergence": narrative.receivables_divergence_summary,
         "footnote_reconciliation": narrative.footnote_reconciliation_summary,
@@ -527,14 +528,11 @@ def run_fast_sample_narrator(
         "cross_footing_audit": narrative.cross_footing_audit_summary,
     }
     enriched = locked_payload.model_copy(deep=True)
-    if narrative.executive_headline.strip():
-        enriched.executive_summary.headline = narrative.executive_headline.strip()
-    if narrative.key_risks:
-        enriched.executive_summary.key_risks = [k.strip() for k in narrative.key_risks if k.strip()][:4]
     for check in enriched.checks:
-        note = summary_by_check.get(check.check_id, "").strip()
-        if note:
-            check.summary = note
+        qual = _strip_markdown_artifacts(qual_by_check.get(check.check_id, "")).strip()
+        if qual:
+            base_numeric = check.summary.strip()
+            check.summary = f"{base_numeric} {qual}" if base_numeric else qual
 
     return enriched, artifacts.interaction_id, model_used
 
@@ -672,15 +670,54 @@ def _parse_followup_citations(
     return clean_prose, excel_citations, pdf_citations
 
 
+_FOLLOWUP_FORMATTER_SYSTEM_INSTRUCTION = """You convert a verified Python financial calculation into strict structured JSON for UI rendering.
+Strict rules:
+- Output ONLY valid JSON matching the requested schema.
+- `headline_metric`: one punchy metric line, e.g. "Debt-to-Equity: 0.340x → 0.358x (+0.018x with leases)".
+- `answer_summary`: 1-3 crisp plain-text paragraphs. STRICTLY NO markdown syntax: NO **, NO __, NO | pipe tables, NO # headings, NO backticks, NO code fences.
+- `table_columns` and `table_rows`: structured comparison table with exact values copied from Python stdout.
+- `excel_citations`: concise list of strings like "BalanceSheet!C18 (₹3,40,000 Cr)".
+- `pdf_citations`: concise list of strings like "Page 3 · Note 7 — Borrowings & Leases".
+- Never alter, round differently, or invent any number not present in Python stdout."""
+
+
+def _strip_markdown_artifacts(text: str) -> str:
+    """Defensively strip any raw markdown syntax from UI-facing plain text fields."""
+    if not text:
+        return ""
+    # Drop fenced code blocks entirely
+    cleaned = re.sub(r"```[\s\S]*?```", "", text)
+    # Remove markdown pipe-table lines
+    kept_lines: List[str] = []
+    for line in cleaned.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("|") and stripped.endswith("|"):
+            continue
+        if re.fullmatch(r"[\s|:\-]+", stripped) and "|" in stripped:
+            continue
+        # Remove leading heading hashes (#, ##, ###)
+        stripped = re.sub(r"^#{1,6}\s+", "", stripped)
+        kept_lines.append(stripped)
+    cleaned = "\n".join(kept_lines)
+    # Strip bold/italic/code markers
+    cleaned = cleaned.replace("**", "").replace("__", "").replace("`", "")
+    # Collapse excessive blank lines
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    return cleaned
+
+
 @log_function_call
 def run_stateful_followup(
     previous_interaction_id: str,
     question: str,
 ) -> FollowUpResponse:
-    """Stage 3: Execute a stateful follow-up drill-down using `previous_interaction_id`.
+    """Stage 3: Stateful Python recalculation + strict markdown-free JSON formatting.
 
-    Re-specifies `system_instruction`, `tools`, and `generation_config` because
-    those settings are interaction-scoped in the Gemini Interactions API.
+    Step A runs `gemini-4-neon` with `previous_interaction_id` and `code_execution`
+    (`store=True`) to execute fresh deterministic Python math. Step B formats the
+    verified stdout and analysis into `FollowUpFormattedPayload` via fast
+    `gemini-4-hydrogen` (`thinking_level="low"`, `store=False`) so zero raw
+    markdown ever reaches the UI.
     """
     client = _get_genai_client()
     prompt = (
@@ -704,18 +741,63 @@ def run_stateful_followup(
         thinking_summaries="auto",
     )
     artifacts = extract_interaction_artifacts(interaction, model_used=model_used)
-    answer_prose, excel_cits, pdf_cits = _parse_followup_citations(artifacts.output_text)
+    raw_prose, raw_excel_cits, raw_pdf_cits = _parse_followup_citations(artifacts.output_text)
+    python_code = "\n\n# --- next executed cell ---\n\n".join(artifacts.code_blocks)
+    python_stdout = "\n\n--- next stdout ---\n\n".join(artifacts.code_outputs)
+
+    # Step B: Format verified Python output into strict markdown-free JSON
+    format_prompt = (
+        f"QUESTION: {question}\n\n"
+        f"PYTHON STDOUT:\n{python_stdout or '(none)'}\n\n"
+        f"VERIFIED ANALYSIS:\n{raw_prose or artifacts.output_text}\n\n"
+        f"EXCEL CITATIONS: {[c.model_dump() for c in raw_excel_cits]}\n"
+        f"PDF CITATIONS: {[c.model_dump() for c in raw_pdf_cits]}\n"
+    )
+    fmt_interaction, _ = _create_interaction_with_retry(
+        client=client,
+        stage="stage3_followup_formatter",
+        model=config.FORMATTER_MODEL,
+        fallback_model=config.FALLBACK_MODEL,
+        thinking_level=config.FORMATTER_THINKING_LEVEL,
+        input_prompt=format_prompt,
+        system_instruction=_FOLLOWUP_FORMATTER_SYSTEM_INSTRUCTION,
+        response_format={
+            "type": "text",
+            "mime_type": "application/json",
+            "schema": FollowUpFormattedPayload.model_json_schema(),
+        },
+        store=False,
+    )
+    fmt_artifacts = extract_interaction_artifacts(fmt_interaction, model_used=config.FORMATTER_MODEL)
+    raw_json = fmt_artifacts.output_text.strip()
+    if raw_json.startswith("```"):
+        raw_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_json, flags=re.IGNORECASE).strip()
+
+    formatted = FollowUpFormattedPayload.model_validate_json(raw_json)
+    headline_clean = _strip_markdown_artifacts(formatted.headline_metric)
+    summary_clean = _strip_markdown_artifacts(formatted.answer_summary)
+
+    # Fallback citations if formatter omitted any extracted in Step A
+    excel_list = formatted.excel_citations or [
+        f"{c.coordinate} ({c.value})" for c in raw_excel_cits
+    ]
+    pdf_list = formatted.pdf_citations or [
+        f"Page {c.page} · {c.section}" for c in raw_pdf_cits
+    ]
 
     return FollowUpResponse(
         interaction_id=artifacts.interaction_id or previous_interaction_id,
         previous_interaction_id=previous_interaction_id,
         question=question,
-        answer=answer_prose or artifacts.output_text,
         model=model_used,
-        python_code="\n\n# --- next executed cell ---\n\n".join(artifacts.code_blocks),
-        python_stdout="\n\n--- next stdout ---\n\n".join(artifacts.code_outputs),
+        headline_metric=headline_clean,
+        answer_summary=summary_clean,
+        table_columns=formatted.table_columns,
+        table_rows=formatted.table_rows,
+        python_code=python_code,
+        python_stdout=python_stdout,
         thought_summary="\n".join(artifacts.thought_summaries),
-        excel_citations=excel_cits,
-        pdf_citations=pdf_cits,
+        excel_citations=excel_list,
+        pdf_citations=pdf_list,
         generated_at=datetime.now(timezone.utc).isoformat(),
     )

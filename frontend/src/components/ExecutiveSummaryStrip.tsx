@@ -7,7 +7,7 @@
  */
 
 import type { AuditReport } from "../types/audit";
-import { formatPipelineLabel, VerdictPill } from "./verdict";
+import { formatPipelineLabel, formatSessionBadge, VerdictPill } from "./verdict";
 
 interface ExecutiveSummaryStripProps {
   report: AuditReport;
@@ -85,8 +85,8 @@ export function ExecutiveSummaryStrip({ report }: ExecutiveSummaryStripProps) {
           <span className="font-medium text-ink-secondary">
             {formatPipelineLabel(report.execution_mode, report.cached)}
           </span>
-          <span className="font-mono truncate max-w-full" title={report.interaction_id}>
-            Session: {report.interaction_id.slice(0, 26)}...
+          <span className="font-mono rounded border border-line bg-parchment/70 px-2 py-0.5 text-ink-secondary">
+            {formatSessionBadge(report.interaction_id)}
           </span>
         </div>
       </div>

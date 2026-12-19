@@ -230,19 +230,52 @@ class FollowUpRequest(BaseModel):
     )
 
 
+class FollowUpFormattedPayload(BaseModel):
+    """Strict markdown-free JSON payload produced for `/api/followup` UI rendering."""
+
+    headline_metric: str = Field(
+        description="Single concise quantified takeaway, e.g. 'Debt-to-Equity: 0.340x → 0.358x (+0.018x with leases)'."
+    )
+    answer_summary: str = Field(
+        description=(
+            "Clean plain-text paragraphs explaining the computed result. "
+            "Strictly NO markdown syntax: no **, no | pipe tables, no # headings, no backticks, and no code fences."
+        )
+    )
+    table_columns: List[str] = Field(
+        default_factory=list,
+        description="Column headers for the structured breakdown table, e.g. ['Metric', 'Excl. Leases', 'Incl. Leases'].",
+    )
+    table_rows: List[List[str]] = Field(
+        default_factory=list,
+        description="Rows matching table_columns length with formatted numeric values.",
+    )
+    excel_citations: List[str] = Field(
+        default_factory=list,
+        description="Cited Excel coordinates as concise strings, e.g. 'BalanceSheet!C18 (₹3,40,000 Cr)'.",
+    )
+    pdf_citations: List[str] = Field(
+        default_factory=list,
+        description="Cited PDF page & note references as concise strings, e.g. 'Page 3 · Note 7'.",
+    )
+
+
 class FollowUpResponse(BaseModel):
-    """Verified follow-up answer with fresh Python execution proof and citations."""
+    """Verified structured follow-up response with fresh Python execution proof."""
 
     interaction_id: str
     previous_interaction_id: str
     question: str
-    answer: str
     model: str
+    headline_metric: str = ""
+    answer_summary: str = ""
+    table_columns: List[str] = Field(default_factory=list)
+    table_rows: List[List[str]] = Field(default_factory=list)
     python_code: str = ""
     python_stdout: str = ""
     thought_summary: str = ""
-    excel_citations: List[ExcelCitation] = Field(default_factory=list)
-    pdf_citations: List[PdfCitation] = Field(default_factory=list)
+    excel_citations: List[str] = Field(default_factory=list)
+    pdf_citations: List[str] = Field(default_factory=list)
     generated_at: str
 
 

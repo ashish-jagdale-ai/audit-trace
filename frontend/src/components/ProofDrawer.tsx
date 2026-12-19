@@ -125,7 +125,7 @@ export function ProofDrawer({ check, onClose }: ProofDrawerProps) {
                 <span>executed_check.py</span>
                 <span>sandboxed python</span>
               </div>
-              <pre className="code-scroll max-h-64 overflow-auto p-4 font-mono text-xs leading-relaxed">
+              <pre className="code-scroll max-h-64 overflow-y-auto p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
                 <code>{check.proof.python_code || "# No Python snippet recorded."}</code>
               </pre>
             </div>
@@ -134,7 +134,7 @@ export function ProofDrawer({ check, onClose }: ProofDrawerProps) {
               <div className="border-b border-slate-800 px-3.5 py-1.5 font-mono text-xs text-slate-400">
                 stdout
               </div>
-              <pre className="code-scroll max-h-56 overflow-auto p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+              <pre className="code-scroll max-h-56 overflow-y-auto p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
                 {check.proof.python_stdout || "(no stdout output)"}
               </pre>
             </div>

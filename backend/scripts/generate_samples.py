@@ -33,6 +33,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     PageBreak,
     Paragraph,
@@ -44,6 +46,87 @@ from reportlab.platypus import (
 
 from backend import config
 from backend.logger import log_function_call, logger
+
+_PDF_FONT_REGULAR = "AuditSans"
+_PDF_FONT_BOLD = "AuditSans-Bold"
+_PDF_FONT_ITALIC = "AuditSans-Italic"
+_UNICODE_FONTS_REGISTERED = False
+
+
+def _register_unicode_fonts() -> None:
+    """Register a Unicode TTF font family containing the Rupee glyph (U+20B9).
+
+    Idempotently checks Linux (DejaVuSans) and Windows (DejaVuSans, Arial,
+    Segoe UI, Calibri, Nirmala) system font paths, verifying glyph U+20B9 directly.
+    """
+    global _UNICODE_FONTS_REGISTERED
+    if _UNICODE_FONTS_REGISTERED:
+        return
+
+    candidates = [
+        # Linux / Cloud Run (fonts-dejavu-core)
+        (
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf"),
+        ),
+        # Windows system fonts
+        (
+            Path(r"C:\Windows\Fonts\DejaVuSans.ttf"),
+            Path(r"C:\Windows\Fonts\DejaVuSans-Bold.ttf"),
+            Path(r"C:\Windows\Fonts\DejaVuSans-Oblique.ttf"),
+        ),
+        (
+            Path(r"C:\Windows\Fonts\arial.ttf"),
+            Path(r"C:\Windows\Fonts\arialbd.ttf"),
+            Path(r"C:\Windows\Fonts\ariali.ttf"),
+        ),
+        (
+            Path(r"C:\Windows\Fonts\segoeui.ttf"),
+            Path(r"C:\Windows\Fonts\segoeuib.ttf"),
+            Path(r"C:\Windows\Fonts\segoeuii.ttf"),
+        ),
+        (
+            Path(r"C:\Windows\Fonts\calibri.ttf"),
+            Path(r"C:\Windows\Fonts\calibrib.ttf"),
+            Path(r"C:\Windows\Fonts\calibrii.ttf"),
+        ),
+        (
+            Path(r"C:\Windows\Fonts\Nirmala.ttf"),
+            Path(r"C:\Windows\Fonts\NirmalaB.ttf"),
+            Path(r"C:\Windows\Fonts\Nirmala.ttf"),
+        ),
+    ]
+
+    for reg_path, bold_path, italic_path in candidates:
+        if not reg_path.exists():
+            continue
+        try:
+            reg_font = TTFont(_PDF_FONT_REGULAR, str(reg_path))
+            if 0x20B9 not in reg_font.face.charToGlyph:
+                continue
+            pdfmetrics.registerFont(reg_font)
+            b_src = bold_path if bold_path.exists() else reg_path
+            i_src = italic_path if italic_path.exists() else reg_path
+            pdfmetrics.registerFont(TTFont(_PDF_FONT_BOLD, str(b_src)))
+            pdfmetrics.registerFont(TTFont(_PDF_FONT_ITALIC, str(i_src)))
+            pdfmetrics.registerFontFamily(
+                _PDF_FONT_REGULAR,
+                normal=_PDF_FONT_REGULAR,
+                bold=_PDF_FONT_BOLD,
+                italic=_PDF_FONT_ITALIC,
+                boldItalic=_PDF_FONT_BOLD,
+            )
+            _UNICODE_FONTS_REGISTERED = True
+            logger.info("Registered Unicode PDF font with U+20B9 support: %s", reg_path)
+            return
+        except Exception as exc:
+            logger.warning("Skipping PDF font candidate %s (%s).", reg_path, exc)
+
+    raise RuntimeError(
+        "No Unicode TrueType font containing the Rupee glyph (U+20B9) was found. "
+        "Install fonts-dejavu-core (Linux) or ensure Arial/Segoe UI is available (Windows)."
+    )
 
 # Shared institutional Excel styles
 _HEADER_FILL = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
@@ -116,13 +199,14 @@ def _write_row(
 
 
 def _build_pdf_styles() -> dict[str, ParagraphStyle]:
-    """Create refined institutional typography styles for reportlab PDF filings."""
+    """Create refined institutional typography styles using Unicode TTF fonts."""
+    _register_unicode_fonts()
     base = getSampleStyleSheet()
     return {
         "brand": ParagraphStyle(
             "Brand",
             parent=base["Normal"],
-            fontName="Helvetica-Bold",
+            fontName=_PDF_FONT_BOLD,
             fontSize=9,
             textColor=colors.HexColor("#475569"),
             spaceAfter=4,
@@ -130,7 +214,7 @@ def _build_pdf_styles() -> dict[str, ParagraphStyle]:
         "title": ParagraphStyle(
             "Title",
             parent=base["Heading1"],
-            fontName="Helvetica-Bold",
+            fontName=_PDF_FONT_BOLD,
             fontSize=20,
             leading=24,
             textColor=colors.HexColor("#0F172A"),
@@ -139,7 +223,7 @@ def _build_pdf_styles() -> dict[str, ParagraphStyle]:
         "subtitle": ParagraphStyle(
             "Subtitle",
             parent=base["Normal"],
-            fontName="Helvetica",
+            fontName=_PDF_FONT_REGULAR,
             fontSize=10.5,
             leading=14,
             textColor=colors.HexColor("#334155"),
@@ -148,7 +232,7 @@ def _build_pdf_styles() -> dict[str, ParagraphStyle]:
         "h2": ParagraphStyle(
             "H2",
             parent=base["Heading2"],
-            fontName="Helvetica-Bold",
+            fontName=_PDF_FONT_BOLD,
             fontSize=13,
             leading=17,
             textColor=colors.HexColor("#0F172A"),
@@ -158,7 +242,7 @@ def _build_pdf_styles() -> dict[str, ParagraphStyle]:
         "h3": ParagraphStyle(
             "H3",
             parent=base["Heading3"],
-            fontName="Helvetica-Bold",
+            fontName=_PDF_FONT_BOLD,
             fontSize=10.5,
             leading=14,
             textColor=colors.HexColor("#1E293B"),
@@ -168,7 +252,7 @@ def _build_pdf_styles() -> dict[str, ParagraphStyle]:
         "body": ParagraphStyle(
             "Body",
             parent=base["Normal"],
-            fontName="Helvetica",
+            fontName=_PDF_FONT_REGULAR,
             fontSize=9.5,
             leading=14,
             textColor=colors.HexColor("#1E293B"),
@@ -177,7 +261,7 @@ def _build_pdf_styles() -> dict[str, ParagraphStyle]:
         "quote": ParagraphStyle(
             "Quote",
             parent=base["Normal"],
-            fontName="Helvetica-Oblique",
+            fontName=_PDF_FONT_ITALIC,
             fontSize=9.2,
             leading=13.5,
             leftIndent=12,
@@ -192,16 +276,17 @@ def _build_pdf_styles() -> dict[str, ParagraphStyle]:
 
 
 def _make_pdf_table(rows: Sequence[Sequence[str]], col_widths: Sequence[float]) -> Table:
-    """Build a styled institutional financial summary table for reportlab."""
+    """Build a styled institutional financial summary table using Unicode TTF fonts."""
+    _register_unicode_fonts()
     tbl = Table(list(rows), colWidths=list(col_widths), repeatRows=1)
     tbl.setStyle(
         TableStyle(
             [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0F172A")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTNAME", (0, 0), (-1, 0), _PDF_FONT_BOLD),
                 ("FONTSIZE", (0, 0), (-1, 0), 8.5),
-                ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+                ("FONTNAME", (0, 1), (-1, -1), _PDF_FONT_REGULAR),
                 ("FONTSIZE", (0, 1), (-1, -1), 8.5),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
                 ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
@@ -219,11 +304,12 @@ def _make_pdf_table(rows: Sequence[Sequence[str]], col_widths: Sequence[float]) 
 
 def _draw_page_footer(canvas: Any, doc: Any, company_label: str) -> None:
     """Render clean institutional running header/footer with page numbers."""
+    _register_unicode_fonts()
     canvas.saveState()
     canvas.setStrokeColor(colors.HexColor("#CBD5E1"))
     canvas.setLineWidth(0.5)
     canvas.line(1.8 * cm, 1.4 * cm, A4[0] - 1.8 * cm, 1.4 * cm)
-    canvas.setFont("Helvetica", 8)
+    canvas.setFont(_PDF_FONT_REGULAR, 8)
     canvas.setFillColor(colors.HexColor("#64748B"))
     canvas.drawString(1.8 * cm, 0.9 * cm, f"{company_label} · Annual Financial Report FY2025-26")
     canvas.drawRightString(A4[0] - 1.8 * cm, 0.9 * cm, f"Page {doc.page}")

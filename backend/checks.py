@@ -83,6 +83,8 @@ class VerifiedPacketInputs:
     # Check 5: Cross-Footing Audit
     reported_total: float
     computed_sum: float
+    # Period length for unrounded DSO precision (275=9M, 183=H1, 365=FY)
+    period_days: float = 365.0
     # Labels & exact grounding citations
     cross_footing_label: str = "Total Assets"
     debt_label: str = "Total Debt"
@@ -166,11 +168,12 @@ def check_receivables_divergence(
     prev_receivables: float,
     revenue: float,
     prev_revenue: float,
+    period_days: float = 365.0,
     divergence_decimals: int,
     excel_citations: List[ExcelCitation],
     pdf_citations: List[PdfCitation],
 ) -> ForensicCheckCard:
-    """Compute Receivables YoY% minus Revenue YoY% divergence in percentage points."""
+    """Compute Receivables YoY% - Revenue YoY% and unrounded DSO delta deterministically."""
     t = config.FORENSIC_THRESHOLDS["receivables_divergence"]
     pass_max = t["pass_max_pts"]
     watch_max = t["watch_max_pts"]
@@ -178,6 +181,11 @@ def check_receivables_divergence(
     rec_yoy = ((receivables - prev_receivables) / prev_receivables) * 100.0
     rev_yoy = ((revenue - prev_revenue) / prev_revenue) * 100.0
     gap_pts = rec_yoy - rev_yoy
+
+    # Full-precision unrounded DSO math — round to 2 decimals ONLY for display
+    dso_current = (receivables / revenue) * period_days
+    dso_prev = (prev_receivables / prev_revenue) * period_days
+    dso_delta = dso_current - dso_prev
 
     if gap_pts <= pass_max:
         status: CheckStatus = "pass"
@@ -190,21 +198,27 @@ def check_receivables_divergence(
         verdict_note = "Receivables materially outpace revenue, signaling potential channel stuffing or credit stress."
 
     gap_str = f"{gap_pts:+.{divergence_decimals}f} pts"
+    dso_str = f"{dso_current:.2f} d ({dso_delta:+.2f} d)"
     python_code = (
         f"receivables, prev_receivables = {receivables}, {prev_receivables}\n"
         f"revenue, prev_revenue = {revenue}, {prev_revenue}\n"
+        f"period_days = {period_days}\n"
         "rec_yoy_pct = (receivables - prev_receivables) / prev_receivables * 100\n"
         "rev_yoy_pct = (revenue - prev_revenue) / prev_revenue * 100\n"
         "divergence_pts = rec_yoy_pct - rev_yoy_pct\n"
+        "dso_curr = (receivables / revenue) * period_days\n"
+        "dso_prev = (prev_receivables / prev_revenue) * period_days\n"
+        "dso_delta = dso_curr - dso_prev  # unrounded floats, formatted at display\n"
         f"verdict = 'PASS' if divergence_pts <= {pass_max:.1f} else "
         f"('WATCH' if divergence_pts <= {watch_max:.1f} else 'RED_FLAG')\n"
-        "print(f'Rec YoY={rec_yoy_pct:+.2f}%, Rev YoY={rev_yoy_pct:+.2f}%, Gap={divergence_pts:+.2f} pts -> {verdict}')"
+        "print(f'Rec YoY={rec_yoy_pct:+.2f}%, Rev YoY={rev_yoy_pct:+.2f}%, Gap={divergence_pts:+.2f} pts, DSO={dso_curr:.2f}d ({dso_delta:+.2f}d) -> {verdict}')"
     )
     python_stdout = (
         f"[CHECK 2: RECEIVABLES DIVERGENCE]\n"
         f"Receivables: {_fmt_inr(prev_receivables)} -> {_fmt_inr(receivables)} ({rec_yoy:+.2f}% YoY)\n"
         f"Revenue:     {_fmt_inr(prev_revenue)} -> {_fmt_inr(revenue)} ({rev_yoy:+.2f}% YoY)\n"
         f"Divergence (Rec YoY% - Rev YoY%) = {gap_pts:+.4f} pts ({gap_str})\n"
+        f"DSO ({int(period_days)}d basis, unrounded): {dso_prev:.6f}d -> {dso_current:.6f}d | Delta = {dso_delta:+.6f}d (display: {dso_current:.2f} d, {dso_delta:+.2f} d)\n"
         f"Threshold: Pass <= +{pass_max:.1f} pts | Watch > +{pass_max:.1f} to <= +{watch_max:.1f} pts | Red Flag > +{watch_max:.1f} pts\n"
         f"VERDICT: {status.upper()}"
     )
@@ -214,13 +228,13 @@ def check_receivables_divergence(
         title="Receivables Divergence",
         status=status,
         headline_metric=gap_str,
-        summary=f"Trade receivables grew {rec_yoy:+.2f}% YoY vs revenue growth of {rev_yoy:+.2f}% YoY ({gap_str}). {verdict_note}",
+        summary=f"Trade receivables grew {rec_yoy:+.2f}% YoY vs revenue growth of {rev_yoy:+.2f}% YoY ({gap_str}); DSO moved from {dso_prev:.2f} d to {dso_current:.2f} d ({dso_delta:+.2f} d). {verdict_note}",
         threshold_rule=f"Pass <= +{pass_max:.1f} pts | Watch > +{pass_max:.1f} to <= +{watch_max:.1f} pts | Red Flag > +{watch_max:.1f} pts",
         key_metrics=[
             MetricPair(label="Growth Gap", value=gap_str),
             MetricPair(label="Rec YoY", value=f"{rec_yoy:+.2f}%"),
             MetricPair(label="Rev YoY", value=f"{rev_yoy:+.2f}%"),
-            MetricPair(label="Receivables", value=_fmt_inr(receivables)),
+            MetricPair(label="DSO (YoY Δ)", value=dso_str),
         ],
         proof=ProofDetail(
             python_code=python_code,
@@ -522,6 +536,7 @@ VERIFIED_PACKETS: Dict[str, VerifiedPacketInputs] = {
         rpt_total=104.0,
         reported_total=143384.0,
         computed_sum=143384.0,
+        period_days=275.0,
         cross_footing_label="Total Assets",
         debt_label="Ind AS 116 Lease Liabilities (Borrowings ₹0 Cr)",
         debt_decimals=2,
@@ -594,6 +609,7 @@ VERIFIED_PACKETS: Dict[str, VerifiedPacketInputs] = {
         rpt_total=None,      # Not disclosed in quarterly/interim filing
         reported_total=2275033.0,
         computed_sum=2275033.0,
+        period_days=183.0,
         cross_footing_label="Balance Sheet Total Assets",
         debt_decimals=2,
         rpt_decimals=2,
@@ -893,6 +909,7 @@ def run_verified_packet_checks(sample_id: str) -> AuditReportPayload:
             prev_receivables=pkt.prev_receivables,
             revenue=pkt.revenue,
             prev_revenue=pkt.prev_revenue,
+            period_days=pkt.period_days,
             divergence_decimals=pkt.divergence_decimals,
             excel_citations=pkt.citations_excel.get("receivables_divergence", []),
             pdf_citations=pkt.citations_pdf.get("receivables_divergence", []),
@@ -937,16 +954,21 @@ def run_verified_packet_checks(sample_id: str) -> AuditReportPayload:
     else:
         overall = "pass"
 
+    # Deterministic Python-templated executive summary (100% reproducible across runs)
+    metric_parts = [f"{c.title} {c.headline_metric}" for c in checks]
     headline = (
-        f"Deterministic Python verification complete: {pass_count} Pass, "
-        f"{watch_count} Watch, {red_flag_count} Red Flag, "
-        f"{needs_source_count} Needs source."
+        f"{pkt.company_name} ({pkt.fiscal_period}): {pass_count} Pass, {watch_count} Watch, "
+        f"{red_flag_count} Red Flag, {needs_source_count} Needs source. "
+        + " · ".join(metric_parts)
+        + "."
     )
     key_risks = [
-        f"{c.title} [{c.status.upper()}]: {c.headline_metric}"
+        f"{c.title} [{c.status.replace('_', ' ').title()}]: {c.headline_metric}"
         for c in checks
         if c.status != "pass"
-    ] or ["All 5 forensic checks passed deterministic verification with zero discrepancies."]
+    ] or [
+        f"All 5 deterministic checks passed for {pkt.company_name} with ₹0 Cr cross-footing gap."
+    ]
 
     return AuditReportPayload(
         company_name=pkt.company_name,

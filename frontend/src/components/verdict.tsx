@@ -61,6 +61,12 @@ export function formatPipelineLabel(mode: string, cached?: boolean): string {
   return cached ? `${base} · Cached` : base;
 }
 
+export function formatSessionBadge(interactionId: string): string {
+  const alnum = interactionId.replace(/[^A-Za-z0-9]/g, "");
+  const suffix = (alnum.slice(-4) || "0000").toUpperCase();
+  return `Session #${suffix}`;
+}
+
 export function formatModelName(raw: string): string {
   const known: Record<string, string> = {
     "gemini-4-neon": "Gemini 4 Neon",
