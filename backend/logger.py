@@ -22,7 +22,19 @@ F = TypeVar("F", bound=Callable[..., Any])
 
 # Heuristic patterns for base64/binary blobs and sensitive secret keys
 _BASE64_BLOB_RE = re.compile(r"^[A-Za-z0-9+/=\r\n]{160,}$")
-_SECRET_KEY_SUBSTRINGS = ("api_key", "apikey", "authorization", "secret", "password", "token")
+_SECRET_KEY_SUBSTRINGS = (
+    "api_key",
+    "apikey",
+    "authorization",
+    "secret",
+    "password",
+    "access_token",
+    "auth_token",
+    "refresh_token",
+    "id_token",
+    "api_token",
+    "bearer",
+)
 _MAX_STRING_LOG_LEN = 320
 _MAX_COLLECTION_ITEMS = 12
 

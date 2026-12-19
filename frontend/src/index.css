@@ -1,0 +1,93 @@
+/**
+ * AuditTrace AI design tokens and base institutional fintech styling.
+ *
+ * Uses a warm off-white paper canvas (`#FAF9F6`), deep slate ink (`#0F172A`),
+ * semantic forensic verdict accents (Pass emerald, Watch amber, Red Flag crimson),
+ * and a strict 2-font pairing: Plus Jakarta Sans + JetBrains Mono.
+ */
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #FAF9F6;
+  --color-surface: #FFFFFF;
+  --color-parchment: #F4F2EC;
+  --color-line: #E2E8F0;
+  --color-line-strong: #CBD5E1;
+
+  --color-ink: #0F172A;
+  --color-ink-secondary: #334155;
+  --color-ink-muted: #475569;
+
+  --color-pass: #047857;
+  --color-pass-bg: #ECFDF5;
+  --color-pass-border: #A7F3D0;
+
+  --color-watch: #B45309;
+  --color-watch-bg: #FFFBEB;
+  --color-watch-border: #FDE68A;
+
+  --color-flag: #B91C1C;
+  --color-flag-bg: #FEF2F2;
+  --color-flag-border: #FECACA;
+
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+  }
+
+  code,
+  pre,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.transition-surface {
+  transition-property: background-color, border-color, color, box-shadow, opacity, transform;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.drawer-panel {
+  transition-property: transform, opacity;
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.code-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.code-scroll::-webkit-scrollbar-track {
+  background: #0F172A;
+}
+
+.code-scroll::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 4px;
+}
+
+.code-scroll::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .transition-surface,
+  .drawer-panel {
+    transition-duration: 0.01ms !important;
+  }
+}

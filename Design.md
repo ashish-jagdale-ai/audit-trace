@@ -126,13 +126,30 @@ Generated deterministically by `python -m backend.scripts.generate_samples`:
 
 ---
 
-## 7. Planned Frontend UI (Step 3)
+## 7. Frontend UI Architecture (`/frontend`)
 
-- **Aesthetic:** Institutional fintech editorial — warm off-white canvas (`#FAF9F6`), deep slate typography (`#0F172A`), forensic emerald (`#047857`) for Pass, amber (`#B45309`) for Watch, crimson (`#B91C1C`) for Red Flag, crisp monospace for numbers, Python code, and Excel cell coordinates.
-- **Core Components:**
-  1. Compact Header (`AuditTrace AI`, model architecture label, backend status indicator)
-  2. Dual Upload & Instant Sample Bar (PDF + `.xlsx` drag-and-drop + 1-click demo packet buttons)
-  3. Live Observable Agent Trace Panel (real-time SSE timeline)
-  4. Executive Summary Strip + 5-Check Forensic Scorecard Grid
-  5. Slide-Over Proof Drawer (Python code + `stdout`, `Sheet!Cell` chips + value table, `Page N` badge + verbatim PDF quote)
-  6. Live Stateful Drill-Down Panel (anchored to `interaction_id` with 3 clickable judge follow-up prompts)
+Built with **React 19 + TypeScript + Vite + Tailwind CSS v4** (`lucide-react` icons), proxied to FastAPI via `/api` (300s proxy timeout for high-thinking SSE streams) and served directly from FastAPI in production Cloud Run containers when `frontend/dist` exists.
+
+- **Aesthetic:** Institutional fintech editorial — warm off-white canvas (`#FAF9F6`), white surface cards (`#FFFFFF`) with hairline slate borders (`#E2E8F0`), deep slate typography (`#0F172A`), forensic emerald (`#047857`) for Pass, amber (`#B45309`) for Watch, crimson (`#B91C1C`) for Red Flag, paired with **Plus Jakarta Sans** + **JetBrains Mono** (`tabular-nums`).
+- **Modular Components (`frontend/src/`):**
+  1. `types/audit.ts` — Exact TypeScript mirrors of `backend/schemas.py`.
+  2. `api/client.ts` — Typed REST client + chunk-safe SSE parser for `POST /api/audit/stream`.
+  3. `components/Header.tsx` — Compact single-line header (`AuditTrace AI`, live model architecture label, API readiness indicator).
+  4. `components/UploadAndSampleBar.tsx` — Dual PDF + `.xlsx` drag-and-drop upload zones, primary `Run forensic audit` CTA, 1-click `ApexNova FY26 (Anomalies)` & `Veritas FY26 (Clean)` demo triggers, and sample file downloads.
+  5. `components/AgentTracePanel.tsx` — Collapsible live SSE execution timeline with timestamps, semantic status icons, and step durations.
+  6. `components/ExecutiveSummaryStrip.tsx` — Overall verdict, tabular Pass/Watch/Red Flag counts, headline, key risks, and session `interaction_id`.
+  7. `components/ScorecardGrid.tsx` — Responsive 5-check Forensic Scorecard Grid with `Inspect proof →` triggers.
+  8. `components/ProofDrawer.tsx` — Slide-over verification drawer displaying syntax-styled Python code + Copy button + `stdout`, `Sheet!Cell` chips + value/formula table, and `Page N` verbatim PDF quotes.
+  9. `components/FollowUpPanel.tsx` — Stateful drill-down Q&A anchored to `previous_interaction_id` (chains across turns) with 3 clickable suggested prompts, clean markdown rendering, inline Python code/stdout, and citation chips.
+
+---
+
+## 8. Live End-to-End Verification Benchmark (`apexnova_fy26`)
+
+| Stage | Model | Config | Latency | Outcome |
+|-------|-------|--------|---------|---------|
+| Ingestion (Excel) | `openpyxl` + formula eval | deterministic | `56.5 ms` | 296 cells, 22 totals, 1 cross-footing defect (`Schedules!C11`, `-₹64.00 Cr`) |
+| Ingestion (PDF) | `pdfplumber` | page-indexed | `261.1 ms` | 4 pages, 24 disclosure hits (Notes 14 & 18) |
+| Stage 1 (Planner) | `gemini-4-neon` | `thinking_level="high"`, `code_execution`, `store=True` | `98.4 s` | Persistent `interaction_id`, Python sandbox execution across all 5 checks |
+| Stage 2 (Formatter) | `gemini-4-hydrogen` | `thinking_level="low"`, JSON schema | `26.3 s` | Validated `AuditReport`: `0 Pass · 0 Watch · 5 Red Flag` |
+| Stage 3 (Follow-Up) | `gemini-4-neon` | `previous_interaction_id`, `code_execution` | `29.0 s` | Debt-to-Equity `0.38x → 0.48x` (Note 14a leases), `0.53x` (incl. Note 14b SPV) |

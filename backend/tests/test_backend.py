@@ -114,12 +114,20 @@ def test_audit_report_payload_json_schema() -> None:
 
 
 def test_logger_sanitizer_redacts_secrets_and_base64() -> None:
-    """Sanitizer must redact API keys and strip long inline base64 payloads."""
+    """Sanitizer must redact secrets/base64 while preserving numeric token counts."""
     fake_b64 = "A" * 240
     sanitized = sanitize_for_logging(
-        {"api_key": "secret-123", "data": fake_b64, "normal": "hello"}
+        {
+            "api_key": "secret-123",
+            "access_token": "tok-xyz",
+            "total_tokens": 420,
+            "data": fake_b64,
+            "normal": "hello",
+        }
     )
     assert "secret-123" not in str(sanitized)
+    assert "tok-xyz" not in str(sanitized)
+    assert sanitized["total_tokens"] == 420
     assert fake_b64 not in str(sanitized)
     assert sanitized["normal"] == "hello"
 

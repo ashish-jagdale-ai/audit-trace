@@ -24,6 +24,7 @@ from typing import AsyncGenerator, List, Optional
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from backend import config
 from backend.excel_parser import parse_excel_workbook
@@ -438,6 +439,28 @@ async def followup_question(request: FollowUpRequest) -> FollowUpResponse:
     except Exception as exc:
         logger.exception("FOLLOWUP_ERROR interaction_id=%s error=%s", request.interaction_id, exc)
         raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}") from exc
+
+
+# Production SPA static-serving fallback for single-container Cloud Run deploys
+_FRONTEND_DIST = config.REPO_ROOT / "frontend" / "dist"
+if _FRONTEND_DIST.is_dir():
+    _assets_dir = _FRONTEND_DIST / "assets"
+    if _assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="frontend-assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str) -> FileResponse:
+        """Serve built Vite SPA assets and index.html for non-API client routes."""
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="API endpoint not found.")
+        candidate = (_FRONTEND_DIST / full_path).resolve()
+        if (
+            full_path
+            and _FRONTEND_DIST.resolve() in candidate.parents
+            and candidate.is_file()
+        ):
+            return FileResponse(path=candidate)
+        return FileResponse(path=_FRONTEND_DIST / "index.html")
 
 
 if __name__ == "__main__":
