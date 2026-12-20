@@ -2,6 +2,8 @@
 
 **Verify filings. Trust every number.**
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Cloud%20Run-4285F4)](https://audittrace-828902649794.asia-south1.run.app/) [![Demo Video](https://img.shields.io/badge/Demo%20Video-2%3A55-FF0000)](https://youtu.be/in-PEnXNkcE) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 AuditTrace AI cross-checks corporate filings against their own spreadsheets — five forensic checks, deterministic math, and proof for every verdict.
 
 **Live demo:** https://audittrace-828902649794.asia-south1.run.app/
@@ -112,6 +114,10 @@ gcloud run deploy audit-trace-ai --source . --region asia-south1 --allow-unauthe
 ## Security
 
 API keys are supplied at runtime only and are never committed (`.env` is gitignored). The demo workspace uses a neutral demo identity; no personal data is shown to visitors.
+
+## License
+
+Released under the [MIT License](LICENSE) © 2026 Ashish Jagdale.
 
 ---
 
