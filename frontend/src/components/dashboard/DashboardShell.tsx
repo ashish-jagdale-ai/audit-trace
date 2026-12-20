@@ -35,6 +35,7 @@ import type {
   UserProfile,
 } from "../../types/audit";
 import { PACKET_SHORT_LABELS, formatShortDate } from "../../lib/audit";
+import { getDisplayFullName } from "../../lib/storage";
 import { Avatar, Chip, VERDICT_STYLE } from "../ui/primitives";
 
 interface DashboardShellProps {
@@ -124,7 +125,7 @@ export function DashboardShell({
     };
   }, []);
 
-  const fullName = `${profile.firstName} ${profile.lastName}`.trim().toUpperCase();
+  const fullName = getDisplayFullName(profile);
   const activeRoleMeta = ROLE_OPTIONS.find((r) => r.id === role) ?? ROLE_OPTIONS[0];
 
   const navItems: { id: DashboardView; label: string; icon: typeof Home; badge?: string }[] = [

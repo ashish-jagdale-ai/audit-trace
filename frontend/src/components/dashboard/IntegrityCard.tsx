@@ -19,7 +19,7 @@ import {
 import { Chip } from "../ui/primitives";
 
 interface IntegrityCardProps {
-  report: AuditReport;
+  report: AuditReport | null;
   role: RoleLens;
   isLoading: boolean;
   onSelectCheck: (check: ForensicCheckCard) => void;
@@ -34,6 +34,29 @@ export function IntegrityCard({ report, role, isLoading, onSelectCheck }: Integr
         <div className="at-skeleton" style={{ height: 18, width: 140 }} />
         <div className="at-skeleton" style={{ height: 42, width: 160 }} />
         <div className="at-skeleton" style={{ height: 96, width: "100%" }} />
+      </div>
+    );
+  }
+
+  if (!report || report.checks.length === 0) {
+    return (
+      <div
+        className="at-card"
+        style={{
+          flex: "2 1 300px",
+          padding: 18,
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+          gap: 8,
+          minWidth: 0,
+        }}
+      >
+        <span style={{ fontSize: 14.5, fontWeight: 650, color: "#ffffff" }}>Run incomplete</span>
+        <span style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
+          Verification has not completed for this filing. No integrity score or verdict is available
+          yet.
+        </span>
       </div>
     );
   }
@@ -57,7 +80,9 @@ export function IntegrityCard({ report, role, isLoading, onSelectCheck }: Integr
                 : `● ${es.needs_source_count} needs source`,
             color: es.watch_count > 0 ? "var(--watch)" : "var(--needs)",
           }
-        : { text: "▲ verified clean", color: "var(--pass)" };
+        : es.pass_count > 0
+          ? { text: "▲ verified clean", color: "var(--pass)" }
+          : { text: "● pending", color: "var(--text-muted)" };
 
   const ordered = orderChecksCanonical(report.checks);
   const count = Math.max(ordered.length, 1);

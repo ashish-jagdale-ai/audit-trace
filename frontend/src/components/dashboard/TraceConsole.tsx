@@ -114,6 +114,7 @@ export function TraceConsole({ steps, isRunning, defaultOpen = false }: TraceCon
                   : step.status === "completed"
                     ? "var(--pass)"
                     : "var(--accent-link)";
+            const cleanDetail = humanizeAuditText(step.detail);
             return (
               <div key={`${step.step_id}-${idx}`} style={{ display: "flex", gap: 10 }}>
                 <span className="tabular-nums" style={{ color: "var(--text-faint)", flexShrink: 0 }}>
@@ -121,10 +122,12 @@ export function TraceConsole({ steps, isRunning, defaultOpen = false }: TraceCon
                 </span>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <span style={{ color, fontWeight: 600 }}>{humanizeAuditText(step.label)}</span>
-                  <span style={{ color: "var(--text-muted)" }}>
-                    {" — "}
-                    {humanizeAuditText(step.detail)}
-                  </span>
+                  {cleanDetail && (
+                    <span style={{ color: "var(--text-muted)" }}>
+                      {" — "}
+                      {cleanDetail}
+                    </span>
+                  )}
                 </div>
               </div>
             );

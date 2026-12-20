@@ -19,13 +19,26 @@ export const STORAGE_KEYS = {
 } as const;
 
 export const DEFAULT_PROFILE: UserProfile = {
-  firstName: "ASHISH",
-  lastName: "JAGDALE",
-  email: "ashishjagdale584@gmail.com",
+  firstName: "Auditor",
+  lastName: "",
+  email: "auditor@audittrace.demo",
   company: "AuditTrace Labs",
   industry: "Fintech",
   defaultPacketId: "infosys_9m_fy26",
 };
+
+/**
+ * Format a full display name for profile menus, showing "Demo Auditor" for
+ * the untouched default demo profile.
+ */
+export function getDisplayFullName(profile: UserProfile): string {
+  const first = profile.firstName.trim();
+  const last = profile.lastName.trim();
+  if (first === "Auditor" && !last) {
+    return "Demo Auditor";
+  }
+  return `${first} ${last}`.trim() || "Demo Auditor";
+}
 
 export const PACKET_ORDER = [
   "infosys_9m_fy26",
@@ -87,6 +100,19 @@ export function setDemoSession(active: boolean): void {
 
 export function loadProfile(): UserProfile {
   const saved = safeGet<Partial<UserProfile>>(STORAGE_KEYS.profile, {});
+  const savedEmail = saved.email?.trim().toLowerCase() ?? "";
+  const savedFirst = saved.firstName?.trim().toUpperCase() ?? "";
+  const savedLast = saved.lastName?.trim().toUpperCase() ?? "";
+
+  // Clear untouched legacy personal defaults so fresh visitors see a neutral demo persona
+  if (
+    savedEmail === "ashishjagdale584@gmail.com" ||
+    (savedFirst === "ASHISH" && savedLast === "JAGDALE")
+  ) {
+    safeSet(STORAGE_KEYS.profile, DEFAULT_PROFILE);
+    return { ...DEFAULT_PROFILE };
+  }
+
   return {
     firstName: saved.firstName?.trim() || DEFAULT_PROFILE.firstName,
     lastName: saved.lastName?.trim() ?? DEFAULT_PROFILE.lastName,

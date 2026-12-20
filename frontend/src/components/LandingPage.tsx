@@ -54,16 +54,19 @@ const PROOF_CARDS = [
     layer: "LAYER 1",
     title: "Executed Python",
     text: "Every verdict shows the exact code that ran and its output. Re-run it yourself.",
+    examples: ["OCF / PAT = 25,438 / 20,939 → 1.21x"],
   },
   {
     layer: "LAYER 2",
     title: "Cell coordinates",
     text: "Each number traces to Sheet!Cell with its formula — no floating claims.",
+    examples: ["CashFlow!C7", "PnL!C9"],
   },
   {
     layer: "LAYER 3",
     title: "Page citations",
     text: "Verbatim PDF quotes with page numbers, side by side with the spreadsheet.",
+    examples: ["[Page 2] Infosys 9M FY26"],
   },
 ];
 
@@ -484,6 +487,24 @@ export function LandingPage({ onNavigate, onEnterDemo }: LandingPageProps) {
                 >
                   {card.text}
                 </p>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 12 }}>
+                  {card.examples.map((ex) => (
+                    <span
+                      key={ex}
+                      className="font-mono tabular-nums"
+                      style={{
+                        fontSize: 11,
+                        color: "var(--code)",
+                        background: "var(--surface-proof)",
+                        border: "1px solid var(--border-strong)",
+                        borderRadius: 6,
+                        padding: "3px 7px",
+                      }}
+                    >
+                      {ex}
+                    </span>
+                  ))}
+                </div>
               </div>
             ))}
           </div>
@@ -582,6 +603,9 @@ export function LandingPage({ onNavigate, onEnterDemo }: LandingPageProps) {
               </PillButton>
             </div>
           </div>
+          <p style={{ margin: "12px 0 0", fontSize: 11.5, color: "var(--text-faint)" }}>
+            Illustrative demo tiers
+          </p>
         </div>
       </section>
 

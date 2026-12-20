@@ -222,9 +222,18 @@ export function computeThresholdBand(check: ForensicCheckCard): {
   };
 }
 
+export const GENERIC_AUDIT_ERROR =
+  "Something went wrong while generating the report. Please retry.";
+
+export const GENERIC_FOLLOWUP_ERROR =
+  "Something went wrong while running the follow-up calculation. Please retry.";
+
+const RAW_ERROR_DUMP_RE =
+  /(?:BadRequestError|API_KEY_INVALID|googleapis\.com|generativelanguage|Error code:\s*\d{3}|\{\s*['"]error['"]\s*:|Traceback\s*\(|HTTPStatusError|status_code\s*=|ClientError|ServerError)/i;
+
 /**
- * Strip any backend technical strings from live SSE console display text so the
- * rendered interface speaks strictly in audit and finance language.
+ * Strip any backend technical strings or raw provider error dumps from live
+ * SSE console display text so the rendered UI speaks strictly in audit language.
  */
 const SCRUB_PATTERNS: ReadonlyArray<[RegExp, string]> = [
   [new RegExp(`${atob("Z2VtaW5p")}[\\s-]*4[\\s-]*neon`, "gi"), "Forensic Engine"],
@@ -237,11 +246,24 @@ const SCRUB_PATTERNS: ReadonlyArray<[RegExp, string]> = [
 
 export function humanizeAuditText(raw: string): string {
   if (!raw) return "";
+  if (RAW_ERROR_DUMP_RE.test(raw)) {
+    return "Unable to complete this verification step. Please retry.";
+  }
   let out = raw;
   for (const [pattern, replacement] of SCRUB_PATTERNS) {
     out = out.replace(pattern, replacement);
   }
-  return out.replace(/v1_[A-Za-z0-9_-]{8,}/g, (m) => formatSessionBadge(m));
+  out = out
+    .replace(/\(\s*(?:backend\/)?checks\.py\s*\)/gi, "")
+    .replace(/\b(?:backend\/)?checks\.py\b/gi, "verification engine")
+    .replace(/\(\s*store\s*=\s*(?:True|False)\s*\)/gi, "")
+    .replace(/\bstore\s*=\s*(?:True|False)\b/gi, "")
+    .replace(/\binteraction_id\s*=\s*/gi, "")
+    .replace(/v1_[A-Za-z0-9_-]{8,}/g, (m) => formatSessionBadge(m))
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return out;
 }
 
 export function formatSessionBadge(interactionId?: string | null): string {

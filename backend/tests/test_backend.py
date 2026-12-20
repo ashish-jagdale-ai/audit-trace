@@ -462,3 +462,103 @@ def test_workbook_slice_endpoint() -> None:
         params={"sample_id": "apexnova_fy26", "sheet": "NoSuchSheet", "cell": "C11"},
     )
     assert r_missing.status_code == 404
+
+
+def test_api_key_sanitization_strips_whitespace_and_quotes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """API keys must strip whitespace and accidental surrounding single or double quotes."""
+    monkeypatch.setenv("GEMINI_API_KEY", '  "AIzaPrimaryTestKey123" \n')
+    monkeypatch.setenv("GEMINI_API_KEY_FALLBACK", "  'AIzaFallbackTestKey456'  ")
+    assert config.get_gemini_api_key() == "AIzaPrimaryTestKey123"
+    assert config.get_gemini_api_key_fallback() == "AIzaFallbackTestKey456"
+    assert config.has_gemini_api_key() is True
+
+    monkeypatch.setenv("GEMINI_API_KEY", "your_gemini_api_key_here")
+    monkeypatch.setenv("GEMINI_API_KEY_FALLBACK", ' "  " ')
+    assert config.has_gemini_api_key() is False
+
+
+def test_api_key_failover_on_auth_and_rate_limit_errors() -> None:
+    """400 API_KEY_INVALID, 401, 403, and 429 must switch to fallback client; schema 400 must not."""
+    class FakeKeyError(Exception):
+        def __init__(self, status_code: int, message: str) -> None:
+            super().__init__(message)
+            self.status_code = status_code
+
+    for code, msg in (
+        (400, "Error code: 400 - API_KEY_INVALID: API key not valid."),
+        (401, "401 Unauthorized"),
+        (403, "403 Forbidden"),
+        (429, "429 Resource Exhausted"),
+    ):
+        call_log: List[str] = []
+
+        def make_client(tag: str, fail_exc: Exception | None = None) -> Any:
+            class FakeInteractions:
+                def create(self, **kwargs: Any) -> Any:
+                    call_log.append(tag)
+                    if fail_exc is not None:
+                        raise fail_exc
+                    return SimpleNamespace(
+                        id=f"inter_{tag}",
+                        output_text="ok",
+                        steps=[],
+                        usage=None,
+                    )
+
+            return SimpleNamespace(interactions=FakeInteractions())
+
+        primary = make_client("primary", FakeKeyError(code, msg))
+        fallback_calls = 0
+
+        def make_fallback() -> Any:
+            nonlocal fallback_calls
+            fallback_calls += 1
+            return make_client("fallback")
+
+        interaction, _ = _create_interaction_with_retry(
+            client=primary,
+            stage="unit_test_key_failover",
+            model="gemini-4-hydrogen",
+            fallback_model=None,
+            thinking_level="low",
+            input_prompt="test",
+            system_instruction="sys",
+            max_retries=2,
+            base_backoff=0.0,
+            sleep_fn=lambda _: None,
+            fallback_client_factory=make_fallback,
+        )
+        assert interaction.id == "inter_fallback"
+        assert fallback_calls == 1
+        assert call_log == ["primary", "fallback"]
+
+    # Non-key 400 schema error must raise directly without triggering fallback key
+    schema_fallback_called = False
+
+    def make_schema_fallback() -> Any:
+        nonlocal schema_fallback_called
+        schema_fallback_called = True
+        return SimpleNamespace()
+
+    primary_schema_err = SimpleNamespace(
+        interactions=SimpleNamespace(
+            create=lambda **_: (_ for _ in ()).throw(
+                FakeKeyError(400, "Invalid JSON schema field")
+            )
+        )
+    )
+    with pytest.raises(FakeKeyError):
+        _create_interaction_with_retry(
+            client=primary_schema_err,
+            stage="unit_test_no_failover",
+            model="gemini-4-hydrogen",
+            fallback_model=None,
+            thinking_level="low",
+            input_prompt="test",
+            system_instruction="sys",
+            max_retries=2,
+            base_backoff=0.0,
+            sleep_fn=lambda _: None,
+            fallback_client_factory=make_schema_fallback,
+        )
+    assert schema_fallback_called is False

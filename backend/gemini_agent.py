@@ -132,15 +132,33 @@ class Stage2Result:
     payload: AuditReportPayload
 
 
-def _get_genai_client() -> genai.Client:
-    """Instantiate the official google-genai Client using the configured API key."""
-    api_key = config.get_gemini_api_key()
-    if not api_key or api_key == "your_key_here":
+def _get_genai_client(api_key: Optional[str] = None) -> genai.Client:
+    """Instantiate the official google-genai Client using primary or fallback API key."""
+    if api_key is not None:
+        cleaned = config._clean_api_key(api_key)
+    else:
+        primary = config.get_gemini_api_key()
+        fallback = config.get_gemini_api_key_fallback()
+        cleaned = primary if config._is_valid_api_key(primary) else fallback
+    if not config._is_valid_api_key(cleaned):
         raise RuntimeError(
             "GEMINI_API_KEY is missing or still set to placeholder. "
             "Copy .env.example to .env and add your valid Gemini API key."
         )
-    return genai.Client(api_key=api_key)
+    return genai.Client(api_key=cleaned)
+
+
+def _get_fallback_client_factory() -> Optional[Callable[[], genai.Client]]:
+    """Return a factory for the backup API key client when distinct from the primary key."""
+    primary = config.get_gemini_api_key()
+    fallback = config.get_gemini_api_key_fallback()
+    if (
+        config._is_valid_api_key(primary)
+        and config._is_valid_api_key(fallback)
+        and fallback != primary
+    ):
+        return lambda: _get_genai_client(api_key=fallback)
+    return None
 
 
 def _extract_status_code(exc: Exception) -> Optional[int]:
@@ -157,10 +175,32 @@ def _extract_status_code(exc: Exception) -> Optional[int]:
         if isinstance(code, int):
             return code
     msg = str(exc)
-    for code in config.RETRYABLE_STATUS_CODES:
-        if f" {code} " in f" {msg} " or f"status={code}" in msg or f"({code})" in msg:
+    for code in (400, 401, 403, 429, 500, 502, 503, 504):
+        if (
+            f"Error code: {code}" in msg
+            or f" {code} " in f" {msg} "
+            or f"status={code}" in msg
+            or f"({code})" in msg
+        ):
             return code
     return None
+
+
+def _is_key_failover_error(exc: Exception) -> bool:
+    """Return True when an error warrants retrying with `GEMINI_API_KEY_FALLBACK`."""
+    status = _extract_status_code(exc)
+    msg_lower = str(exc).lower()
+    if status in (401, 403, 429):
+        return True
+    key_invalid_hints = (
+        "api_key_invalid",
+        "api key not valid",
+        "invalid api key",
+        "api key expired",
+    )
+    if status == 400 and any(hint in msg_lower for hint in key_invalid_hints):
+        return True
+    return any(hint in msg_lower for hint in ("api_key_invalid", "api key not valid"))
 
 
 def _is_retryable_error(exc: Exception) -> bool:
@@ -310,12 +350,14 @@ def _create_interaction_with_retry(
     max_retries: Optional[int] = None,
     base_backoff: Optional[float] = None,
     sleep_fn: Callable[[float], None] = time.sleep,
+    fallback_client_factory: Optional[Callable[[], Any]] = None,
 ) -> Tuple[Any, str]:
-    """Execute `client.interactions.create` with exponential backoff and model fallback.
+    """Execute `client.interactions.create` with exponential backoff, key failover, and model fallback.
 
     Strictly follows Gemini 4 Interactions API conventions:
     - Never passes deprecated `temperature`, `top_p`, `top_k`, or `thinking_budget`.
     - Passes `thinking_level` (and optional `thinking_summaries`) inside `generation_config`.
+    - Switches once to `fallback_client_factory()` on 400 API_KEY_INVALID / 401 / 403 / 429.
     - Retries transient 429/500/502/503/504 errors up to `API_MAX_RETRIES`.
     - Falls back to `FALLBACK_MODEL` if primary retries exhaust.
     """
@@ -327,6 +369,8 @@ def _create_interaction_with_retry(
         fb_level = thinking_level if thinking_level in ("low", "medium", "high") else config.FALLBACK_THINKING_LEVEL
         model_candidates.append((fallback_model, fb_level))
 
+    active_client = client
+    used_fallback_key = False
     last_exc: Optional[Exception] = None
 
     for candidate_idx, (active_model, active_thinking) in enumerate(model_candidates):
@@ -363,10 +407,12 @@ def _create_interaction_with_retry(
             "store": store,
         }
 
-        for attempt in range(1, retries + 1):
+        attempt = 0
+        while attempt < retries:
+            attempt += 1
             start = time.perf_counter()
             try:
-                interaction = client.interactions.create(**kwargs)
+                interaction = active_client.interactions.create(**kwargs)
                 duration_ms = (time.perf_counter() - start) * 1000
                 artifacts = extract_interaction_artifacts(interaction, model_used=active_model)
                 log_genai_interaction(
@@ -396,8 +442,23 @@ def _create_interaction_with_retry(
                     duration_ms=duration_ms,
                     error=f"{type(exc).__name__}: {exc}",
                 )
+                if (
+                    fallback_client_factory is not None
+                    and not used_fallback_key
+                    and _is_key_failover_error(exc)
+                ):
+                    used_fallback_key = True
+                    logger.warning(
+                        "Stage '%s' switching to fallback API key after %s.",
+                        stage,
+                        type(exc).__name__,
+                    )
+                    active_client = fallback_client_factory()
+                    attempt -= 1
+                    continue
+
                 if not _is_retryable_error(exc):
-                    # Non-retryable client error (e.g. invalid API key / 400 schema error)
+                    # Non-retryable client error (e.g. invalid schema / argument)
                     raise
                 if attempt < retries:
                     delay = min(
@@ -459,6 +520,7 @@ def run_forensic_planner(workbook: ParsedWorkbook, pdf: ParsedPdf) -> Stage1Resu
         tools=[{"type": "code_execution"}],
         store=True,
         thinking_summaries="auto",
+        fallback_client_factory=_get_fallback_client_factory(),
     )
     artifacts = extract_interaction_artifacts(interaction, model_used=model_used)
     return Stage1Result(
@@ -510,6 +572,7 @@ def run_fast_sample_narrator(
             "schema": SampleNarrativePayload.model_json_schema(),
         },
         store=True,
+        fallback_client_factory=_get_fallback_client_factory(),
     )
     artifacts = extract_interaction_artifacts(interaction, model_used=model_used)
     raw_json = artifacts.output_text.strip()
@@ -628,6 +691,7 @@ def run_scorecard_formatter(
             "schema": AuditReportPayload.model_json_schema(),
         },
         store=False,
+        fallback_client_factory=_get_fallback_client_factory(),
     )
     artifacts = extract_interaction_artifacts(interaction, model_used=model_used)
     raw_json = artifacts.output_text.strip()
@@ -739,6 +803,7 @@ def run_stateful_followup(
         previous_interaction_id=previous_interaction_id,
         store=True,
         thinking_summaries="auto",
+        fallback_client_factory=_get_fallback_client_factory(),
     )
     artifacts = extract_interaction_artifacts(interaction, model_used=model_used)
     raw_prose, raw_excel_cits, raw_pdf_cits = _parse_followup_citations(artifacts.output_text)
@@ -767,6 +832,7 @@ def run_stateful_followup(
             "schema": FollowUpFormattedPayload.model_json_schema(),
         },
         store=False,
+        fallback_client_factory=_get_fallback_client_factory(),
     )
     fmt_artifacts = extract_interaction_artifacts(fmt_interaction, model_used=config.FORMATTER_MODEL)
     raw_json = fmt_artifacts.output_text.strip()

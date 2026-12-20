@@ -51,9 +51,9 @@ export function CustomizePage({ authMode, profile, samples, onSave, onCancel }: 
     }
 
     onSave({
-      firstName: firstName.trim() || "ASHISH",
+      firstName: firstName.trim() || "Auditor",
       lastName: lastName.trim(),
-      email: email.trim() || "ashishjagdale584@gmail.com",
+      email: email.trim() || "auditor@audittrace.demo",
       company: company.trim() || "AuditTrace Labs",
       industry,
       defaultPacketId: defaultPacketId || samples[0]?.sample_id || "infosys_9m_fy26",

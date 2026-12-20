@@ -336,10 +336,7 @@ async def stream_audit(
                             stage="cache",
                             label="Served from Session Cache",
                             status="completed",
-                            detail=(
-                                "Deterministic Python (checks.py) → Gemini 4 Hydrogen "
-                                f"cached result loaded (interaction_id={cached_orig.interaction_id})."
-                            ),
+                            detail="Loaded cached verified report for this filing.",
                             duration_ms=(time.perf_counter() - t_cache) * 1000,
                         )
                     )
@@ -366,7 +363,7 @@ async def stream_audit(
                     _make_trace_step(
                         step_id="deterministic_checks",
                         stage="verification",
-                        label="Deterministic Python (checks.py)",
+                        label="Deterministic Python Verification",
                         status="running",
                         detail=f"Computing all 5 forensic checks and verdicts for {selected_sample}.",
                     )
@@ -379,7 +376,7 @@ async def stream_audit(
                     _make_trace_step(
                         step_id="deterministic_checks_done",
                         stage="verification",
-                        label="Deterministic Checks Locked (checks.py)",
+                        label="Deterministic Checks Locked",
                         status="warning" if es.red_flag_count > 0 else "completed",
                         detail=(
                             f"Locked {es.pass_count} Pass · {es.watch_count} Watch · "
@@ -403,33 +400,33 @@ async def stream_audit(
                 )
 
                 if not config.has_gemini_api_key():
-                    err_msg = (
-                        "GEMINI_API_KEY is not configured. Copy .env.example to .env and add your "
-                        "Gemini API key before running a live forensic audit."
-                    )
+                    public_err = "Something went wrong while generating the report. Please retry."
+                    logger.error("AUDIT_STREAM_MISSING_KEY audit_id=%s", audit_id)
                     yield await emit_step(
                         _make_trace_step(
                             step_id="api_key_missing",
                             stage="synthesis",
-                            label="Gemini API Key Missing",
+                            label="Verification Interrupted",
                             status="failed",
-                            detail=err_msg,
+                            detail="Unable to complete report synthesis. Please retry.",
                         )
                     )
-                    yield _sse_event("error", {"code": "MISSING_API_KEY", "message": err_msg})
+                    yield _sse_event(
+                        "error", {"code": "AUDIT_EXECUTION_ERROR", "message": public_err}
+                    )
                     return
 
-                # Step 3: Single fast Gemini 4 Hydrogen call (narrative + live interaction_id)
+                # Step 3: Fast qualitative summary call (+ live stateful session)
                 t2 = time.perf_counter()
                 yield await emit_step(
                     _make_trace_step(
                         step_id="fast_narrator",
                         stage="synthesis",
-                        label=f"{config.FORMATTER_MODEL} Analyst Summary",
+                        label="Analyst Summary Synthesis",
                         status="running",
                         detail=(
-                            "Generating concise narrative summaries around locked checks.py numbers "
-                            "and opening a stateful follow-up session (store=True)."
+                            "Generating concise narrative summaries around locked verification numbers "
+                            "and opening a stateful follow-up session."
                         ),
                     )
                 )
@@ -442,10 +439,7 @@ async def stream_audit(
                         stage="synthesis",
                         label="Verified Scorecard Ready",
                         status="completed",
-                        detail=(
-                            f"Deterministic Python (checks.py) → {model_used} finished "
-                            f"(interaction_id={interaction_id})."
-                        ),
+                        detail="Verified scorecard generated and follow-up session ready.",
                         duration_ms=(time.perf_counter() - t2) * 1000,
                     )
                 )
@@ -531,20 +525,20 @@ async def stream_audit(
             )
 
             if not config.has_gemini_api_key():
-                err_msg = (
-                    "GEMINI_API_KEY is not configured. Copy .env.example to .env and add your "
-                    "Gemini API key before running a live forensic audit."
-                )
+                public_err = "Something went wrong while generating the report. Please retry."
+                logger.error("AUDIT_STREAM_MISSING_KEY audit_id=%s", audit_id)
                 yield await emit_step(
                     _make_trace_step(
                         step_id="api_key_missing",
                         stage="planning",
-                        label="Gemini API Key Missing",
+                        label="Verification Interrupted",
                         status="failed",
-                        detail=err_msg,
+                        detail="Unable to complete report synthesis. Please retry.",
                     )
                 )
-                yield _sse_event("error", {"code": "MISSING_API_KEY", "message": err_msg})
+                yield _sse_event(
+                    "error", {"code": "AUDIT_EXECUTION_ERROR", "message": public_err}
+                )
                 return
 
             t2 = time.perf_counter()
@@ -625,18 +619,19 @@ async def stream_audit(
 
         except Exception as exc:
             logger.exception("AUDIT_STREAM_ERROR audit_id=%s error=%s", audit_id, exc)
+            public_err = "Something went wrong while generating the report. Please retry."
             yield await emit_step(
                 _make_trace_step(
                     step_id="audit_failed",
                     stage="error",
-                    label="Audit Execution Failed",
+                    label="Verification Interrupted",
                     status="failed",
-                    detail=f"{type(exc).__name__}: {exc}",
+                    detail="Unable to complete report synthesis. Please retry.",
                 )
             )
             yield _sse_event(
                 "error",
-                {"code": type(exc).__name__, "message": str(exc)},
+                {"code": "AUDIT_EXECUTION_ERROR", "message": public_err},
             )
 
     return StreamingResponse(
@@ -667,7 +662,10 @@ async def followup_question(request: FollowUpRequest) -> FollowUpResponse:
         )
     except Exception as exc:
         logger.exception("FOLLOWUP_ERROR interaction_id=%s error=%s", request.interaction_id, exc)
-        raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail="Something went wrong while running the follow-up calculation. Please retry.",
+        ) from exc
 
 
 # Production SPA static-serving fallback for single-container Cloud Run deploys

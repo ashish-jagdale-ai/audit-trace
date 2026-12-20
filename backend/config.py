@@ -48,8 +48,27 @@ def _get_env_float(name: str, default: float) -> float:
         return default
 
 
+_PLACEHOLDER_KEYS = {
+    "",
+    "your_key_here",
+    "your_gemini_api_key_here",
+    "your_fallback_gemini_api_key_here",
+}
+
+
+def _clean_api_key(raw: str) -> str:
+    """Strip whitespace and accidental surrounding quotes from an API key string."""
+    return (raw or "").strip().strip('"').strip("'").strip()
+
+
+def _is_valid_api_key(key: str) -> bool:
+    """Return True when a cleaned API key is non-empty and not a placeholder."""
+    return bool(key and key.lower() not in _PLACEHOLDER_KEYS)
+
+
 # Credentials (loaded strictly from environment; never hardcoded)
-GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_API_KEY: str = _clean_api_key(os.getenv("GEMINI_API_KEY", ""))
+GEMINI_API_KEY_FALLBACK: str = _clean_api_key(os.getenv("GEMINI_API_KEY_FALLBACK", ""))
 
 # Centralized Gemini 4 Model & Thinking Level Configuration
 # Uses official google-genai Interactions API models (never deprecated models).
@@ -248,14 +267,20 @@ def get_packet_dir(sample_id: str) -> Path:
 
 
 def get_gemini_api_key() -> str:
-    """Return the active Gemini API key, re-reading os.environ in case tests patched it."""
-    return os.getenv("GEMINI_API_KEY", GEMINI_API_KEY).strip()
+    """Return the active primary Gemini API key, re-reading os.environ safely."""
+    return _clean_api_key(os.getenv("GEMINI_API_KEY", GEMINI_API_KEY))
+
+
+def get_gemini_api_key_fallback() -> str:
+    """Return the optional backup Gemini API key, re-reading os.environ safely."""
+    return _clean_api_key(os.getenv("GEMINI_API_KEY_FALLBACK", GEMINI_API_KEY_FALLBACK))
 
 
 def has_gemini_api_key() -> bool:
-    """Return True when a non-placeholder Gemini API key is configured."""
-    key = get_gemini_api_key()
-    return bool(key and key != "your_key_here")
+    """Return True when either a primary or fallback Gemini API key is configured."""
+    return _is_valid_api_key(get_gemini_api_key()) or _is_valid_api_key(
+        get_gemini_api_key_fallback()
+    )
 
 
 def ensure_runtime_dirs() -> None:

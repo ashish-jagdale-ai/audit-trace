@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Play, Upload } from "lucide-react";
+import { AlertCircle, Download, Play, Upload } from "lucide-react";
 import { checkConnectivity, fetchSamples, sendFollowUp, streamAudit } from "./api/client";
 import { CustomizePage } from "./components/CustomizePage";
 import { LandingPage } from "./components/LandingPage";
@@ -27,11 +27,12 @@ import { TraceConsole } from "./components/dashboard/TraceConsole";
 import { UploadModal } from "./components/dashboard/UploadModal";
 import { PillButton } from "./components/ui/primitives";
 import {
+  GENERIC_AUDIT_ERROR,
+  GENERIC_FOLLOWUP_ERROR,
   PACKET_SHORT_LABELS,
   computeIntegrityScore,
   exportAuditReport,
   getWorstVerdict,
-  humanizeAuditText,
   sortChecksExceptionFirst,
   sortPackets,
 } from "./lib/audit";
@@ -73,32 +74,6 @@ import type {
   StoredUserRecord,
   UserProfile,
 } from "./types/audit";
-
-const EMPTY_REPORT: AuditReport = {
-  audit_id: "",
-  interaction_id: "",
-  company_name: "AuditTrace",
-  fiscal_period: "",
-  currency_unit: "₹ Cr",
-  executive_summary: {
-    overall_verdict: "pass",
-    pass_count: 0,
-    watch_count: 0,
-    red_flag_count: 0,
-    needs_source_count: 0,
-    headline: "",
-    key_risks: [],
-  },
-  checks: [],
-  suggested_questions: [],
-  source_pdf_name: "",
-  source_xlsx_name: "",
-  sample_id: null,
-  execution_mode: "",
-  cached: false,
-  trace_steps: [],
-  generated_at: "",
-};
 
 function resolveInitialProfile(session: AuthSession | null): UserProfile {
   if (session?.authMode === "account" && session.activeUserEmail) {
@@ -294,6 +269,9 @@ export function App() {
       if (options?.switchToHome) setActiveView("home");
 
       setIsRunning(true);
+      setReport(null);
+      setSelectedCheckId(null);
+      setCurrentInteractionId(null);
       setAuditError(null);
       setTraceSteps([]);
       setFollowUpError(null);
@@ -326,25 +304,27 @@ export function App() {
             }
             recordHistoryRun(completed, "sample");
           },
-          onError: (err) => {
-            const msg = humanizeAuditText(err.message || "Verification failed");
-            setAuditError(msg);
-            setTraceSteps((prev) => [
-              ...prev,
-              {
-                step_id: `err-${Date.now()}`,
-                stage: "error",
-                label: msg,
-                status: "failed",
-                detail: "",
-                timestamp: new Date().toISOString(),
-              },
-            ]);
+          onError: () => {
+            setAuditError(GENERIC_AUDIT_ERROR);
+            setTraceSteps((prev) => {
+              if (prev[prev.length - 1]?.status === "failed") return prev;
+              return [
+                ...prev,
+                {
+                  step_id: `err-${Date.now()}`,
+                  stage: "error",
+                  label: "Verification Interrupted",
+                  status: "failed",
+                  detail: "Unable to complete report synthesis. Please retry.",
+                  timestamp: new Date().toISOString(),
+                },
+              ];
+            });
           },
         });
       } catch (err) {
         if ((err as Error).name === "AbortError") return;
-        setAuditError("Couldn't reach the audit service — retry");
+        setAuditError(GENERIC_AUDIT_ERROR);
       } finally {
         if (streamAbortRef.current === controller) {
           setIsRunning(false);
@@ -365,6 +345,9 @@ export function App() {
     setActiveView("home");
     setActivePacketId(null);
     setIsRunning(true);
+    setReport(null);
+    setSelectedCheckId(null);
+    setCurrentInteractionId(null);
     setAuditError(null);
     setTraceSteps([]);
     setFollowUpError(null);
@@ -397,25 +380,27 @@ export function App() {
           }
           recordHistoryRun(completed, "upload");
         },
-        onError: (err) => {
-          const msg = humanizeAuditText(err.message || "Verification failed");
-          setAuditError(msg);
-          setTraceSteps((prev) => [
-            ...prev,
-            {
-              step_id: `err-${Date.now()}`,
-              stage: "error",
-              label: msg,
-              status: "failed",
-              detail: "",
-              timestamp: new Date().toISOString(),
-            },
-          ]);
+        onError: () => {
+          setAuditError(GENERIC_AUDIT_ERROR);
+          setTraceSteps((prev) => {
+            if (prev[prev.length - 1]?.status === "failed") return prev;
+            return [
+              ...prev,
+              {
+                step_id: `err-${Date.now()}`,
+                stage: "error",
+                label: "Verification Interrupted",
+                status: "failed",
+                detail: "Unable to complete report synthesis. Please retry.",
+                timestamp: new Date().toISOString(),
+              },
+            ];
+          });
         },
       });
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
-      setAuditError("Couldn't reach the audit service — retry");
+      setAuditError(GENERIC_AUDIT_ERROR);
     } finally {
       if (streamAbortRef.current === controller) {
         setIsRunning(false);
@@ -639,10 +624,8 @@ export function App() {
           saveFollowUps(next, scopedUserEmail);
           return next;
         });
-      } catch (err) {
-        setFollowUpError(
-          humanizeAuditText((err as Error).message || "Couldn't complete follow-up verification."),
-        );
+      } catch {
+        setFollowUpError(GENERIC_FOLLOWUP_ERROR);
       } finally {
         setFollowUpLoading(false);
       }
@@ -708,10 +691,14 @@ export function App() {
   const isAccount = authMode === "account";
   const isReviewer = role === "reviewer";
   const isInvestor = role === "investor";
-  const activeReport = report ?? EMPTY_REPORT;
-  const isInitialLoading = isRunning && !report;
+  const hasValidReport = Boolean(report && report.checks && report.checks.length > 0);
+  const isInitialLoading = isRunning && !hasValidReport;
   const canRerun = Boolean(activePacketId || (pdfFile && xlsxFile) || (!isAccount && samples[0]));
-  const showEmptyAccountHome = isAccount && !report && !isRunning;
+  const showEmptyAccountHome = isAccount && !hasValidReport && !isRunning && !auditError;
+  const showRunIncomplete = !isRunning && !hasValidReport && !showEmptyAccountHome && (Boolean(auditError) || !samplesLoading);
+  const greetingName = isAccount
+    ? (profile.firstName.trim() || "USER").toUpperCase()
+    : profile.firstName.trim() || "Auditor";
 
   return (
     <DashboardShell
@@ -774,7 +761,7 @@ export function App() {
                 color: "#ffffff",
               }}
             >
-              Welcome, {(profile.firstName || "USER").toUpperCase()}
+              Welcome, {greetingName}
             </h1>
 
             <div
@@ -939,20 +926,65 @@ export function App() {
                 </button>
               </div>
             </div>
+          ) : showRunIncomplete ? (
+            <div
+              className="at-card"
+              style={{
+                padding: "32px 24px",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: 12,
+              }}
+            >
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 10,
+                  background: "var(--red-bg)",
+                  border: "1px solid var(--red-border)",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "var(--red)",
+                }}
+              >
+                <AlertCircle size={18} />
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 5, maxWidth: 520 }}>
+                <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: "#ffffff" }}>
+                  Run incomplete
+                </h2>
+                <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: "var(--text-muted)" }}>
+                  Verification did not complete for this filing. No integrity score or verdicts were
+                  recorded.
+                </p>
+              </div>
+              <PillButton
+                type="button"
+                variant="blue"
+                size="sm"
+                disabled={isReviewer || !canRerun}
+                onClick={handleRunVerificationClick}
+              >
+                Retry
+              </PillButton>
+            </div>
           ) : (
             <>
               {/* Main grid: Integrity Score Card + Exception-first Checks Panel */}
               <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "stretch" }}>
                 <IntegrityCard
-                  report={activeReport}
+                  report={hasValidReport ? report : null}
                   role={role}
-                  isLoading={isInitialLoading || (!report && !isAccount && samplesLoading)}
+                  isLoading={isInitialLoading || (!hasValidReport && !isAccount && samplesLoading)}
                   onSelectCheck={handleSelectCheck}
                 />
                 <ChecksPanel
-                  checks={activeReport.checks}
+                  checks={hasValidReport && report ? report.checks : []}
                   selectedCheckId={selectedCheck?.check_id ?? null}
-                  isLoading={isInitialLoading || (!report && !isAccount && samplesLoading)}
+                  isLoading={isInitialLoading || (!hasValidReport && !isAccount && samplesLoading)}
                   highlighted={checksHighlighted}
                   onSelectCheck={handleSelectCheck}
                   onViewAll={() => setActiveView("checks")}
@@ -960,7 +992,7 @@ export function App() {
               </div>
 
               {/* Inline Performance Detail + Proof */}
-              {report && (
+              {hasValidReport && report && (
                 <PerformanceDetail
                   check={selectedCheck}
                   role={role}
@@ -980,7 +1012,7 @@ export function App() {
 
       {activeView === "checks" && (
         <ChecksView
-          checks={activeReport.checks}
+          checks={hasValidReport && report ? report.checks : []}
           onSelectAndGoHome={(chk) => {
             setSelectedCheckId(chk.check_id);
             setActiveView("home");
