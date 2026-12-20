@@ -1,8 +1,5 @@
 /**
- * TypeScript contracts mirroring backend Pydantic schemas (`backend/schemas.py`).
- *
- * Keeps all REST responses, Server-Sent Events (SSE) trace steps, forensic
- * check cards, proof drawer evidence, and stateful follow-up payloads strongly typed.
+ * TypeScript contracts for AuditTrace AI matching backend schemas and UI state.
  */
 
 export type CheckStatus = "pass" | "watch" | "red_flag" | "needs_source";
@@ -82,11 +79,10 @@ export interface AuditReport {
   company_name: string;
   fiscal_period: string;
   currency_unit: string;
+  score?: number;
   executive_summary: ExecutiveSummary;
   checks: ForensicCheckCard[];
   suggested_questions: string[];
-  planner_model: string;
-  formatter_model: string;
   source_pdf_name: string;
   source_xlsx_name: string;
   sample_id?: string | null;
@@ -100,14 +96,12 @@ export interface FollowUpResponse {
   interaction_id: string;
   previous_interaction_id: string;
   question: string;
-  model: string;
   headline_metric: string;
   answer_summary: string;
   table_columns: string[];
   table_rows: string[][];
   python_code: string;
   python_stdout: string;
-  thought_summary: string;
   excel_citations: string[];
   pdf_citations: string[];
   generated_at: string;
@@ -130,21 +124,6 @@ export interface SamplePacketInfo {
   description: string;
   suggested_questions: string[];
   files_ready: boolean;
-}
-
-export interface HealthStatus {
-  status: string;
-  service: string;
-  api_key_configured: boolean;
-  models: {
-    planner: string;
-    planner_thinking_level: string;
-    formatter: string;
-    formatter_thinking_level: string;
-    followup: string;
-    fallback: string;
-  };
-  timestamp: string;
 }
 
 export interface StreamErrorPayload {
@@ -171,4 +150,62 @@ export interface WorkbookSlice {
   columns: string[];
   column_headers: Record<string, string>;
   rows: WorkbookSliceRow[];
+}
+
+export type AppRoute = "/" | "/signin" | "/customize" | "/dashboard";
+
+export type DashboardView = "home" | "history" | "checks" | "packets" | "proof" | "followup";
+
+export type RoleLens = "auditor" | "investor" | "analyst" | "reviewer";
+
+export type IndustryOption = "Fintech" | "Banking" | "Audit & Assurance" | "Startup" | "Investing";
+
+export type AuthMode = "demo" | "account";
+
+export type SignInMode = "login" | "signup";
+
+export interface StoredUserRecord {
+  email: string;
+  passwordHash: string;
+  firstName: string;
+  lastName: string;
+  company: string;
+  industry: IndustryOption;
+  createdAt: string;
+}
+
+export interface AuthSession {
+  authMode: AuthMode;
+  activeUserEmail: string | null;
+}
+
+export interface UserProfile {
+  firstName: string;
+  lastName: string;
+  email: string;
+  company: string;
+  industry: IndustryOption;
+  defaultPacketId: string;
+}
+
+export interface HistoryRun {
+  id: string;
+  timestamp: string;
+  packetId: string | null;
+  filingName: string;
+  score: number;
+  passCount: number;
+  watchCount: number;
+  redFlagCount: number;
+  needsSourceCount: number;
+  worstVerdict: CheckStatus;
+  source: "sample" | "upload";
+  report?: AuditReport;
+}
+
+export interface FollowUpEntry {
+  id: string;
+  packetName: string;
+  auditId: string;
+  response: FollowUpResponse;
 }

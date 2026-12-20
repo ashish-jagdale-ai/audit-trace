@@ -1,16 +1,14 @@
 /**
- * Typed REST and Server-Sent Events (SSE) client for the AuditTrace AI backend.
+ * Typed REST and Server-Sent Events (SSE) client for the AuditTrace backend.
  *
- * Uses relative `/api` paths proxied to FastAPI in dev and served from the same
- * origin in production Cloud Run containers. Buffers SSE frames across chunk
- * boundaries to safely handle multi-minute high-thinking Gemini 4 streams.
+ * Uses relative `/api` endpoints proxied in dev and served from the same origin
+ * in production. Never exposes internal service names or raw payloads in UI copy.
  */
 
 import type {
   AuditReport,
   AuditTraceStep,
   FollowUpResponse,
-  HealthStatus,
   SamplePacketInfo,
   StreamErrorPayload,
   WorkbookSlice,
@@ -25,12 +23,13 @@ async function parseJsonError(response: Response): Promise<string> {
   }
 }
 
-export async function fetchHealth(): Promise<HealthStatus> {
-  const response = await fetch("/api/health");
-  if (!response.ok) {
-    throw new Error(await parseJsonError(response));
+export async function checkConnectivity(): Promise<boolean> {
+  try {
+    const response = await fetch("/api/health");
+    return response.ok;
+  } catch {
+    return false;
   }
-  return (await response.json()) as HealthStatus;
 }
 
 export async function fetchSamples(): Promise<SamplePacketInfo[]> {
@@ -45,6 +44,7 @@ export interface StreamAuditParams {
   sampleId?: string;
   pdfFile?: File;
   xlsxFile?: File;
+  forceRefresh?: boolean;
   signal?: AbortSignal;
   onTrace: (step: AuditTraceStep) => void;
   onReport: (report: AuditReport) => void;
@@ -52,13 +52,11 @@ export interface StreamAuditParams {
   onDone?: (meta: { audit_id: string; interaction_id: string }) => void;
 }
 
-/**
- * Dispatch a forensic audit request and stream SSE events in real time.
- */
 export async function streamAudit({
   sampleId,
   pdfFile,
   xlsxFile,
+  forceRefresh,
   signal,
   onTrace,
   onReport,
@@ -68,6 +66,7 @@ export async function streamAudit({
   const formData = new FormData();
   if (sampleId) {
     formData.append("sample_id", sampleId);
+    if (forceRefresh) formData.append("force_refresh", "true");
   } else {
     if (pdfFile) formData.append("pdf_file", pdfFile);
     if (xlsxFile) formData.append("xlsx_file", xlsxFile);
@@ -83,7 +82,7 @@ export async function streamAudit({
     throw new Error(await parseJsonError(response));
   }
   if (!response.body) {
-    throw new Error("Server returned an empty event stream.");
+    throw new Error("The audit service returned an empty event stream.");
   }
 
   const reader = response.body.getReader();
@@ -121,7 +120,7 @@ export async function streamAudit({
       }
     } catch {
       onError({
-        code: "SSE_PARSE_ERROR",
+        code: "STREAM_PARSE_ERROR",
         message: "Received an unreadable event frame from the audit stream.",
       });
     }
