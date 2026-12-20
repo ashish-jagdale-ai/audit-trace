@@ -1,112 +1,119 @@
 # AuditTrace AI
 
-**Live Demo:** [https://audittrace-828902649794.asia-south1.run.app/](https://audittrace-828902649794.asia-south1.run.app/)
+**Verify filings. Trust every number.**
 
-**Neuro-Symbolic Financial Filing Verification Agent** built for the **Gemini 4 Sprints Pune** hackathon (Finance theme).
+AuditTrace AI cross-checks corporate filings against their own spreadsheets — five forensic checks, deterministic math, and proof for every verdict.
 
-Analysts and investors pair a corporate **PDF financial report** (Quarterly Result, Annual Report, or DRHP) with its **Excel financial workbook (`.xlsx`)**. AuditTrace AI executes **five forensic checks** with deterministic Python math, exact `Sheet!Cell` coordinates and formulas, and verbatim `[Page N]` PDF quotes.
+**Live demo:** https://audittrace-828902649794.asia-south1.run.app/
+**Demo video (2:55):** https://youtu.be/in-PEnXNkcE
 
-> **Golden Rule:** AI plans and maps claims; **deterministic Python computes every number**.
+> **Golden rule:** Gemini plans and explains; deterministic Python computes every number. The AI never does the arithmetic it reports.
 
----
+![AuditTrace AI landing page](docs/screenshots/01-landing.png)
 
-## Five Forensic Verification Checks
-
-| Check | Formula | Calibrated Thresholds |
-| --- | --- | --- |
-| **Cash Conversion** | `OCF / PAT` | Pass `≥ 0.80x` · Watch `0.50x` to `< 0.80x` · Red Flag `< 0.50x` |
-| **Receivables Divergence** | `Rec YoY% − Rev YoY%` | Pass `≤ +10.0 pts` · Watch `> +10.0` to `≤ +30.0 pts` · Red Flag `> +30.0 pts` |
-| **Footnote Debt Recon.** | `\|Note − BS\| / BS Debt` | Pass `≤ 1.00%` · Watch `> 1.00%` to `≤ 5.00%` · Red Flag `> 5.00%` |
-| **Related-Party Exposure** | `RPT / Revenue` | Pass `≤ 10.0%` · Watch `> 10.0%` to `≤ 15.0%` · Red Flag `> 15.0%` |
-| **Cross-Footing Audit** | `\|Reported − Computed\|` | Pass `= ₹0 Cr` · Red Flag `> ₹0 Cr` |
-
-- **Missing Disclosure Rule:** When a required footnote or schedule is absent from a filing (for example, interim quarterly filings without full annual debt/RPT schedules), AuditTrace AI returns **`Needs source`** instead of guessing or defaulting to `0`.
-- **Proof Drawer:** Every verdict links to executed Python code & `stdout`, an Excel mini-grid with `fx` formula bar, and UTF-8 `₹`-verified verbatim PDF page quotes.
-- **Stateful Follow-Up Q&A:** Analysts can ask follow-up recalculations (e.g., adjusting Debt-to-Equity for Ind AS 116 lease liabilities) anchored to `previous_interaction_id` without re-uploading files.
+Built solo at **Gemini 4 Sprints Pune** (Finance theme), 19–20 Dec 2026.
 
 ---
 
-## Verified Filing Packets (Calibrated Results)
+## Test it in 2 minutes
 
-All five filing packets are built into the live app (downloadable as PDF and `.xlsx` via the UI or `/api/samples/{sample_id}/{pdf|xlsx}`):
-
-| Packet | Verdicts | Key Verified Numbers |
-| --- | --- | --- |
-| **Infosys 9M FY26** (Real Clean) | **5/5 Pass** | `1.21x` OCF/PAT · `-0.03 pts` receivables · `0.00%` debt variance · `0.08%` RPT · `₹0 Cr` gap |
-| **Reliance H1 FY27** (Real Stress) | **3 Pass · 2 Needs source** | `1.76x` OCF/PAT · `+5.63 pts` receivables · `₹0 Cr` gap (missing interim footnotes honestly flagged rather than guessed) |
-| **Demo · Planted ₹250 Cr Error** | **1 Pass · 3 Watch · 1 Red Flag** | `0.55x` OCF/PAT · `+26.0 pts` receivables · `1.042%` debt gap · `6.0%` RPT · `₹250 Cr` cross-footing catch |
-| **ApexNova FY26** (Extra Anomaly Demo) | **4 Red Flag · 1 Watch** | `0.63x` OCF/PAT (Watch) · `+44.00 pts` receivables · `38.95%` debt variance · `19.4%` RPT · `Schedules!C11` cross-footing error |
-| **Veritas FY26** (Clean Control) | **5/5 Pass** | Fully reconciled control packet with zero discrepancies |
+1. Open the [live demo](https://audittrace-828902649794.asia-south1.run.app/) and click **View live demo** — one click, no sign-up.
+2. Run **Infosys 9M FY26** → expect **100/100, 5/5 Pass** (1.21x · −0.03 pts · 0.00% · 0.08% · ₹0 Cr gap).
+3. Open **Cash Conversion** → the proof drawer shows the executed Python, the exact cells (`CashFlow!C7`, `PnL!C9`) and the PDF quote (`[Page 2]`).
+4. Run **Demo · Planted ₹250 Cr** → the planted ₹250 Cr cross-footing error is caught as a **Red Flag**, pinned first (exception-first ordering).
+5. Run **Reliance H1 FY27** → 3 Pass + 2 honest **Needs source** flags, then ask the follow-up *"What if Ind AS 116 lease liabilities count as debt?"* → borrowings-to-equity recomputes live: **0.340 → 0.358**.
 
 ---
 
-## Windows PowerShell Quick Start
+## The five forensic checks
 
-### 1. Configure Environment
-```powershell
-Copy-Item .env.example .env
-notepad .env
+Every filing runs the same battery in deterministic Python (`checks.py`). Thresholds below are the calibrated set the live app runs.
+
+| Check | Formula | Pass | Watch | Red Flag |
+|---|---|---|---|---|
+| Cash Conversion | `OCF / PAT` | ≥ 0.80x | 0.50x – <0.80x | < 0.50x |
+| Receivables Divergence | `Rec YoY% − Rev YoY%` | ≤ +10 pts | >10 – ≤30 pts | > 30 pts |
+| Footnote Debt Reconciliation | `\|Note − BS\| / BS Debt` | ≤ 1% | >1% – ≤5% | > 5% |
+| Related-Party Exposure | `RPT / Revenue` | ≤ 10% | >10% – ≤15% | > 15% |
+| Cross-Footing Audit | `\|Reported − Computed\|` | = ₹0 Cr | — | > ₹0 Cr |
+
+**Missing-disclosure rule:** when a filing omits a required footnote (for example, an interim quarterly filing without full debt or related-party schedules), AuditTrace returns **Needs source** instead of guessing or defaulting to zero.
+
+![The five checks](docs/screenshots/02-five-checks.png)
+
+## Proof, not prose
+
+Every verdict carries three proof layers, so an auditor — or a judge — can re-check it in seconds:
+
+1. **Executed Python** — the exact code that ran, with its stdout.
+2. **Cell coordinates** — each figure traces to `Sheet!Cell` with its formula, shown in an Excel mini-grid with an `fx` formula bar.
+3. **Page citations** — verbatim PDF quotes with page numbers, side by side with the spreadsheet.
+
+![Proof detail](docs/screenshots/03-proof-detail.png)
+
+![Interactive integrity chart](docs/screenshots/04-hover-chart.png)
+
+## Verified filing packets
+
+Five packets ship built in. Infosys and Reliance are real public filings; the other three are synthetic test packets.
+
+| Packet | Result | Key numbers |
+|---|---|---|
+| **Infosys 9M FY26** (real, clean) | **5/5 Pass** · 100/100 | 1.21x (₹25,438 Cr ÷ ₹20,939 Cr) · −0.03 pts · 0.00% · 0.08% · ₹0 Cr |
+| **Reliance H1 FY27** (real, stress) | **3 Pass · 2 Needs source** | 1.76x · +5.63 pts · ₹0 Cr at ₹2,275,033 Cr |
+| **Demo · Planted ₹250 Cr** (synthetic) | **1 Pass · 3 Watch · 1 Red Flag** | 0.55x · +26.0 pts · 1.042% · 6.0% · ₹250 Cr gap |
+| **ApexNova FY26** (synthetic) | **4 Red Flag · 1 Watch** | 0.63x · +44.00 pts · 38.95% · 19.40% · ₹64 Cr gap |
+| **Veritas FY26** (synthetic control) | **5/5 Pass** | 1.09x · −2.00 pts · 0.00% · 1.90% · ₹0 Cr |
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[PDF report + XLSX workbook] --> B[FastAPI backend]
+    B --> C[Gemini planner<br/>maps claims to cells and pages]
+    C --> D[Deterministic Python checks]
+    D --> E[Verdicts + integrity score]
+    E --> F[Proof drawer<br/>code · Sheet!Cell · Page N]
+    E --> G[Stateful follow-up<br/>re-runs Python live]
 ```
-Set `GEMINI_API_KEY` inside `.env` (gitignored). Optionally set `GEMINI_API_KEY_FALLBACK` for automatic failover on `400 API_KEY_INVALID`, `401`, `403`, or `429`.
 
-### 2. Backend Setup (Python 3.11+)
-```powershell
+- **Frontend:** React + TypeScript + Vite + Tailwind — landing page, one-click demo sign-in, role lenses (Auditor / Investor / Analyst / Reviewer — the view adapts, the numbers never change), exception-first dashboard, hover integrity chart, run History.
+- **Backend:** FastAPI with server-sent events streaming each run stage live; deterministic checks in Python; Gemini (Interactions API) plans and narrates, with code execution for follow-up recalculations.
+- **Uploads:** pair any PDF report with its `.xlsx` workbook and run the same five checks on your own filing.
+
+## Run locally
+
+```bash
+# Backend (Python 3.11+)
 python -m venv .venv
 .venv\Scripts\pip install -r backend/requirements.txt
-.venv\Scripts\python -m backend.scripts.generate_samples
-```
+.venv\Scripts\python -m uvicorn backend.main:app --port 8000
 
-### 3. Run Backend Tests
-```powershell
-.venv\Scripts\python -m pytest -v backend/tests/test_backend.py
-```
-
-### 4. Start the FastAPI Backend
-```powershell
-.venv\Scripts\python -m uvicorn backend.main:app --reload --port 8000
-```
-Health check: `http://127.0.0.1:8000/api/health`
-
-### 5. Start the React + Vite Frontend (new PowerShell window)
-```powershell
+# Frontend (second terminal)
 cd frontend
 npm install
-npm run dev
+npm run dev        # http://localhost:5173
 ```
-Open: `http://localhost:5173`
 
-Vite proxies `/api/*` requests to `http://127.0.0.1:8000` with a 300-second timeout for live SSE streams.
+Set `GEMINI_API_KEY` in a local `.env` file (gitignored — never committed). Health check: `http://127.0.0.1:8000/api/health`.
+
+## Deploy (Google Cloud Run)
+
+```bash
+gcloud run deploy audit-trace-ai --source . --region asia-south1 --allow-unauthenticated --timeout 600 --set-env-vars "GEMINI_API_KEY=<your key>"
+```
+
+## Project layout
+
+- `backend/` — FastAPI server, deterministic `checks.py`, Gemini agent, PDF/Excel parsers, pytest suite
+- `frontend/` — React + TypeScript + Vite + Tailwind UI
+- `docs/` — screenshots and design notes
+
+## Security
+
+API keys are supplied at runtime only and are never committed (`.env` is gitignored). The demo workspace uses a neutral demo identity; no personal data is shown to visitors.
 
 ---
 
-## Google Cloud Run Deployment
-
-The root `Dockerfile` builds the Vite frontend into `/app/frontend/dist`, installs the Python backend with DejaVu fonts for crisp `₹` PDF rendering, generates sample packets, and serves both the API and SPA from `$PORT` (`8080`).
-
-### Build & Run Locally with Docker
-```powershell
-docker build -t audittrace .
-docker run --rm -p 8080:8080 --env-file .env audittrace
-```
-
-### Deploy to Google Cloud Run
-```powershell
-gcloud run deploy audittrace --source . --region asia-south1 --allow-unauthenticated --memory 1Gi --timeout 300 --set-env-vars "GEMINI_API_KEY=..."
-```
-
-To configure the optional backup API key failover in Cloud Run, include `GEMINI_API_KEY_FALLBACK=...` in `--set-env-vars`.
-
----
-
-## Workspaces & Client-Side Privacy
-
-- **1-Click Demo Mode:** Launches immediately with a neutral `Demo Auditor` profile (`auditor@audittrace.demo`), all 5 verified filing packets ready, and Infosys 9M FY26 pre-loaded.
-- **Registered Account Mode:** Supports client-side sign-up and sign-in stored in browser `localStorage` (`audittrace_users`) using Web Crypto SHA-256 hashing. Each account starts with a clean empty `MY PACKETS` workspace and isolated per-user history.
-
----
-
-## Project Layout
-
-- `backend/` — FastAPI server, centralized `config.py` (with API key sanitization & fallback), deterministic `checks.py`, `excel_parser.py`, `pdf_parser.py`, `gemini_agent.py` (Interactions API + key failover), observability `logger.py`, sample generator, and `pytest` suite.
-- `frontend/` — React 19 + TypeScript + Vite + Tailwind CSS v4 dark institutional interface with landing page, account/demo auth, exception-first dashboard, interactive Integrity Score chart, Proof Drawer, and structured Follow-up Q&A.
-- `Design.md` — Architecture documentation, API contracts, thresholds, and component specifications.
+**AuditTrace AI** — Gemini plans. Python computes. You decide.
+Built solo by Ashish Jagdale · Gemini 4 Sprints Pune · Finance
